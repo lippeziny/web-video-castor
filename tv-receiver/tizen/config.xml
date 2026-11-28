@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
  id="https://castor.lippeziny.com/receiver" version="1.0.0" viewmodes="maximized">
- <tizen:application id="com.lippeziny.castorreceiver" package="com.lippeziny" required_version="5.0"/>
+ <tizen:application id="LPZINYCSTR.CastorReceiver" package="LPZINYCSTR" required_version="2.3"/>
  <content src="index.html"/>
  <name>Castor Receiver</name>
  <icon src="icon.png"/>
