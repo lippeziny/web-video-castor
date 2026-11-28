@@ -89,9 +89,9 @@ public final class CastUi {
             cm.setDevicesListener(null);
             cm.startTvReceiver(item, startMs, new CastManager.ReceiverReadyListener() {
                 @Override public void onReady(TvReceiverBridge.ConnectionInfo info) {
-                    String details = "No app Castor Receiver da TV, informe:\\n\\nEndereço do celular:\\n" + info.address
-                            + "\\n\\nPIN de pareamento:\\n" + info.pin
-                            + "\\n\\nCelular e TV precisam estar na mesma rede Wi-Fi. O vídeo será reproduzido diretamente na TV, sem espelhamento.";
+                    String details = "No app Castor Receiver da TV, informe:\n\nEndereço do celular:\n" + info.address
+                            + "\n\nPIN de pareamento:\n" + info.pin
+                            + "\n\nCelular e TV precisam estar na mesma rede Wi-Fi. O vídeo será reproduzido diretamente na TV, sem espelhamento.";
                     AlertDialog dialog = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
                             .setTitle("Parear Castor Receiver")
                             .setMessage(details)
