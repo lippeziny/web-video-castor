@@ -449,6 +449,10 @@ public final class CastManager {
                                 final ReceiverReadyListener listener) {
         commandExec.execute(() -> {
             try {
+                if (item == null || "PÁGINA".equalsIgnoreCase(item.type)
+                        || "IMAGEM".equalsIgnoreCase(item.type)) {
+                    throw new IOException("Selecione um arquivo de vídeo ou áudio detectado na página, não a página inteira ou uma imagem.");
+                }
                 PlaybackService.pauseForCast(app);
                 stopInternal(false);
                 String ip = LocalProxy.lanIp();

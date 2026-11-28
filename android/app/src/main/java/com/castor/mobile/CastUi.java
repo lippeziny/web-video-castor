@@ -84,6 +84,9 @@ public final class CastUi {
         Button receiverButton = button(a, "Receptor Castor · Samsung Tizen / LG webOS", PANEL_LIGHT, TEXT);
         receiverButton.setAllCaps(false);
         receiverButton.setGravity(Gravity.CENTER);
+        if ("PÁGINA".equalsIgnoreCase(item.type) || "IMAGEM".equalsIgnoreCase(item.type)) {
+            receiverButton.setVisibility(View.GONE);
+        }
         receiverButton.setOnClickListener(v -> {
             dlg[0].dismiss();
             cm.setDevicesListener(null);
