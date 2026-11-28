@@ -25,6 +25,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Validate receiver JavaScript
+        run: node --check tv-receiver/shared/receiver.js
       - name: Install webOS CLI
         run: npm install --global @webos-tools/cli
       - name: Build webOS IPK
