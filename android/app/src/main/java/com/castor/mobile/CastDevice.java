@@ -5,6 +5,7 @@ public final class CastDevice {
     public static final int DLNA = 0;
     public static final int CHROMECAST = 1;
     public static final int REMOTE = 2;
+    public static final int CASTOR_RECEIVER = 3;
 
     public final int kind;
     public final String id;
@@ -42,6 +43,8 @@ public final class CastDevice {
                 return name + "  ·  Chromecast";
             case REMOTE:
                 return name + "  ·  via servidor Castor";
+            case CASTOR_RECEIVER:
+                return name + "  ·  Receptor Castor";
             default:
                 return name + "  ·  DLNA";
         }
