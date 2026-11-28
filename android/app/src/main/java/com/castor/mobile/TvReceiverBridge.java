@@ -26,6 +26,13 @@ public final class TvReceiverBridge {
     }
 
     private final SecureRandom random = new SecureRandom();
+
+    private static final class AuthFailures {
+        int failures;
+        long blockedUntilMs;
+    }
+    private final java.util.concurrent.ConcurrentHashMap<String, AuthFailures> authFailures =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final ExecutorService clients = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "castor-tv-receiver-http"); t.setDaemon(true); return t;
     });
@@ -116,8 +123,25 @@ public final class TvReceiverBridge {
             int queryAt = target.indexOf('?');
             String path = queryAt < 0 ? target : target.substring(0, queryAt);
             String query = queryAt < 0 ? "" : target.substring(queryAt + 1);
-            if (!constantTimeEquals(pin, queryValue(query, "pin"))) {
-                respond(out, 403, "Forbidden", "{\"error\":\"PIN inválido\"}"); return;
+            String remoteAddress = s.getInetAddress() == null ? "unknown" : s.getInetAddress().getHostAddress();
+            AuthFailures failures = authFailures.computeIfAbsent(remoteAddress, key -> new AuthFailures());
+            synchronized (failures) {
+                long now = System.currentTimeMillis();
+                if (now < failures.blockedUntilMs) {
+                    respond(out, 429, "Too Many Requests", "{\"error\":\"Muitas tentativas. Aguarde um minuto.\"}");
+                    return;
+                }
+                if (!constantTimeEquals(pin, queryValue(query, "pin"))) {
+                    failures.failures++;
+                    if (failures.failures >= 6) {
+                        failures.failures = 0;
+                        failures.blockedUntilMs = now + 60_000L;
+                    }
+                    respond(out, 403, "Forbidden", "{\"error\":\"PIN inválido\"}");
+                    return;
+                }
+                failures.failures = 0;
+                failures.blockedUntilMs = 0L;
             }
             if ("GET".equals(method) && "/session".equals(path)) {
                 respond(out, 200, "OK", buildSession().toString()); return;

@@ -217,8 +217,11 @@ function connect(){
     if(!response.ok)throw new Error(response.status===403?"PIN inválido":"Celular não encontrado");
     return response.json();
   }).then(function(session){
-    lastSession="";lastCommand=0;setStatus("Conectado. Aguardando vídeo…");
-    poll();if(session.commandSeq!==undefined)handleCommand(session);
+    lastSession=session.sessionId||"";
+    lastCommand=0;
+    setStatus("Conectado. Aguardando vídeo…");
+    if(session.commandSeq!==undefined)handleCommand(session);
+    poll();
   }).catch(function(error){
     setStatus(error.message+". Confira se os dois aparelhos estão na mesma rede.");
   });
