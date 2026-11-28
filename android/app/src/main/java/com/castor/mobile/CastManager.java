@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -457,13 +458,20 @@ public final class CastManager {
                 proxy.start();
                 proxy.setHost(ip);
                 String streamUrl = proxy.register(item.url, item.referer);
+                long receiverStart = Math.max(0L, startMs);
+                if (startMs <= 5000L) {
+                    String key = item.pageUrl.isEmpty() ? item.url : item.pageUrl;
+                    long[] saved = store.getPosition(key);
+                    if (saved == null && !item.pageUrl.isEmpty()) saved = store.getPosition(item.url);
+                    if (saved != null && saved[0] > 5000L) receiverStart = Math.max(0L, saved[0] - 2000L);
+                }
                 TvReceiverBridge.ConnectionInfo info = tvReceiver.startSession(
-                        ip, streamUrl, item.title, item.type, Math.max(0L, startMs));
+                        ip, streamUrl, item.title, item.type, receiverStart);
                 active = new CastDevice(CastDevice.CASTOR_RECEIVER, "castor-receiver",
                         "Castor Receiver", ip, 0, "", "");
                 activeItem = item;
                 activeStreamUrl = streamUrl;
-                lastPos = Math.max(0L, startMs);
+                lastPos = receiverStart;
                 lastDur = 0L;
                 lastPosAt = System.currentTimeMillis();
                 lastState = "CONNECTING";
