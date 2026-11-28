@@ -37,6 +37,7 @@ function postState(){
 function visible(showPlayer){
   pairScreen.classList.toggle("hidden",showPlayer);
   playerScreen.classList.toggle("hidden",!showPlayer);
+  if(showPlayer)setTimeout(function(){try{$("playBtn").focus();}catch(e){}},60);
 }
 function updateTimeline(){
   var pos=getPositionMs(),duration=getDurationMs();
@@ -153,17 +154,38 @@ function seekToMs(target){
     updateTimeline();postState();
   }
 }
+function playPlayback(){
+  if(avplayActive){
+    try{
+      var state=window.webapis.avplay.getState();
+      if(state==="PAUSED"||state==="READY")window.webapis.avplay.play();
+      report("PLAYING");
+    }catch(e){showToast("Controle de reprodução indisponível.");}
+    return;
+  }
+  video.play().then(function(){report("PLAYING");}).catch(function(){});
+}
+function pausePlayback(){
+  if(avplayActive){
+    try{
+      var state=window.webapis.avplay.getState();
+      if(state==="PLAYING")window.webapis.avplay.pause();
+      report("PAUSED");
+    }catch(e){showToast("Controle de reprodução indisponível.");}
+    return;
+  }
+  video.pause();report("PAUSED");
+}
 function togglePlayback(){
   if(avplayActive){
     try{
       var state=window.webapis.avplay.getState();
-      if(state==="PAUSED"||state==="READY"){window.webapis.avplay.play();report("PLAYING");}
-      else{window.webapis.avplay.pause();report("PAUSED");}
+      if(state==="PAUSED"||state==="READY")playPlayback();
+      else pausePlayback();
     }catch(e){showToast("Controle de reprodução indisponível.");}
     return;
   }
-  if(video.paused)video.play().then(function(){report("PLAYING");}).catch(function(){});
-  else{video.pause();report("PAUSED");}
+  if(video.paused)playPlayback();else pausePlayback();
 }
 function handleCommand(session){
   if(!session||session.commandSeq===lastCommand)return;
@@ -255,8 +277,12 @@ $("seek").addEventListener("input",function(){
 });
 document.addEventListener("keydown",function(event){
   var key=event.key,code=event.keyCode;
-  if(key===" "||key==="MediaPlayPause"||code===179||code===415){
+  if(key===" "||key==="MediaPlayPause"||code===179){
     event.preventDefault();togglePlayback();
+  }else if(key==="MediaPlay"||code===415){
+    event.preventDefault();playPlayback();
+  }else if(key==="MediaPause"||code===19){
+    event.preventDefault();pausePlayback();
   }else if(key==="ArrowLeft"||key==="MediaRewind"||code===412){
     event.preventDefault();seekBy(-10);
   }else if(key==="ArrowRight"||key==="MediaFastForward"||code===417){
