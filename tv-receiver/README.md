@@ -14,8 +14,8 @@ O telefone não envia a imagem da tela. Ele serve o fluxo de mídia com os cabe�
 
 ## Compatibilidade e limites
 
-- O receptor usa HTML5 Video e controles por teclado/controle remoto.
-- MP4/H.264 e HLS dependem dos codecs e da versão do sistema da TV.
+- Samsung Tizen usa AVPlay nativo quando disponível, com fallback para HTML5 Video; LG webOS usa HTML5 Video. Ambos têm controles por teclado/controle remoto.
+- MP4/H.264 e HLS dependem dos codecs e da versão do sistema da TV. No Tizen, AVPlay amplia o suporte a fluxos adaptativos compatíveis, incluindo HLS/DASH.
 - HEVC, MKV, DASH e formatos não suportados nativamente não são garantidos; a transcodificação pode ser adicionada via servidor Castor remoto.
 - DRM não é contornado. Streams protegidos podem impedir extração ou reprodução.
 - O pareamento usa IP + PIN na rede local. Não depende de internet, Chromecast ou espelhamento.

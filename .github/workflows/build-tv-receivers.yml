@@ -19,6 +19,7 @@ jobs:
           cp tv-receiver/tizen/config.xml tv-receiver/tizen/README.md dist/tizen/
           cp tv-receiver/webos/appinfo.json dist/webos/
           cp tv-receiver/shared/index.html tv-receiver/shared/receiver.css tv-receiver/shared/receiver.js tv-receiver/shared/icon.png dist/tizen/
+          sed -i 's|<script src="receiver.js"></script>|<script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script><script src="receiver.js"></script>|' dist/tizen/index.html
           cp tv-receiver/shared/index.html tv-receiver/shared/receiver.css tv-receiver/shared/receiver.js tv-receiver/shared/icon.png dist/webos/
       - name: Set up Node
         uses: actions/setup-node@v4
