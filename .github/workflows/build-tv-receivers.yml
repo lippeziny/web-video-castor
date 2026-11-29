@@ -37,12 +37,19 @@ jobs:
         run: |
           cd dist/tizen
           zip -r ../castor-tizen-project.zip .
+      - name: Package unsigned Samsung WGT
+        run: |
+          mkdir -p dist/tizen-wgt
+          cp dist/tizen/config.xml dist/tizen/index.html dist/tizen/receiver.css dist/tizen/receiver.js dist/tizen/icon.png dist/tizen-wgt/
+          cd dist/tizen-wgt
+          zip -9 -r ../Castor-Receiver-Samsung-unsigned.wgt .
       - name: Upload TV packages
         uses: actions/upload-artifact@v4
         with:
           name: castor-tv-receivers
           path: |
             dist/*.ipk
+            dist/*.wgt
             dist/castor-tizen-project.zip
             dist/tizen/**
             dist/webos/**
