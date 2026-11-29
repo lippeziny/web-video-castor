@@ -1,7 +1,9 @@
 Projeto web para Samsung Tizen TV.
 
-## Descoberta automática
-O receptor usa a Samsung Network API (`webapis.network.getIp()` e `getSubnetMask()`) para identificar a sub-rede da TV. Ao selecionar **Encontrar celular automaticamente**, verifica a porta TCP `43821` na sub-rede IPv4 e preenche o endereço do Castor encontrado. O pareamento continua protegido por PIN de quatro dígitos.
+## Pareamento
+O receptor localiza o Castor Android na mesma sub-rede IPv4. A TV gera e mostra um PIN temporário de quatro dígitos em destaque. O usuário digita esse PIN no aplicativo Castor do celular para autorizar a reprodução. A interface da TV não contém campos de IP ou PIN e não exige digitação de códigos no controle remoto.
+
+A descoberta usa a Samsung Network API (`webapis.network.getIp()` e `getSubnetMask()`). O telefone hospeda a ponte local na porta TCP `43821`; a TV registra o identificador e o PIN, e aguarda a autorização do Android.
 
 ## Empacotamento
-Abra este projeto no Tizen Studio como aplicação Web. O GitHub Actions também gera `Castor-Receiver-Samsung-unsigned.wgt` para teste/assinatura posterior. Para instalação em uma TV Samsung física, assine o pacote com um certificado de desenvolvedor compatível com o DUID da TV; o WGT não assinado não equivale a um pacote de distribuição instalável.
+Abra este projeto no Tizen Studio como aplicação Web. O GitHub Actions gera `Castor-Receiver-Samsung-unsigned.wgt` e o projeto completo para Tizen Studio. Para instalação em uma TV Samsung física, assine o pacote com certificado de desenvolvedor compatível com o DUID da TV.
