@@ -79,10 +79,52 @@ public final class CastUi {
                 + (store.remoteUrl().isEmpty() ? "" : "Dispositivos “via servidor Castor” convertem o vídeo no seu PC/NAS."), 11, MUTED);
         tip.setPadding(0, dp(a, 12), 0, 0);
         box.addView(tip);
+        final AlertDialog[] dlg = new AlertDialog[1];
+
+        Button receiverButton = button(a, "Receptor Castor · Samsung Tizen / LG webOS", PANEL_LIGHT, TEXT);
+        receiverButton.setAllCaps(false);
+        receiverButton.setGravity(Gravity.CENTER);
+        if ("PÁGINA".equalsIgnoreCase(item.type) || "IMAGEM".equalsIgnoreCase(item.type)) {
+            receiverButton.setVisibility(View.GONE);
+        }
+        receiverButton.setOnClickListener(v -> {
+            dlg[0].dismiss();
+            cm.setDevicesListener(null);
+            cm.startTvReceiver(item, startMs, new CastManager.ReceiverReadyListener() {
+                @Override public void onReady(TvReceiverBridge.ConnectionInfo info) {
+                    String details = "No app Castor Receiver da TV, informe:\n\nEndereço do celular:\n" + info.address
+                            + "\n\nPIN de pareamento:\n" + info.pin
+                            + "\n\nCelular e TV precisam estar na mesma rede Wi-Fi. O vídeo será reproduzido diretamente na TV, sem espelhamento.";
+                    AlertDialog dialog = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
+                            .setTitle("Parear Castor Receiver")
+                            .setMessage(details)
+                            .setPositiveButton("Copiar endereço", (d, w) -> {
+                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Castor Receiver", info.address));
+                                Toast.makeText(a, "Endereço copiado", Toast.LENGTH_SHORT).show();
+                            })
+                            .setNeutralButton("Copiar PIN", (d, w) -> {
+                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PIN Castor", info.pin));
+                                Toast.makeText(a, "PIN copiado", Toast.LENGTH_SHORT).show();
+                            })
+                            .setNegativeButton("Fechar", null)
+                            .create();
+                    dialog.show();
+                }
+                @Override public void onError(String message) {
+                    new AlertDialog.Builder(a, ThemePalette.dialogTheme(a)).setTitle("Não foi possível iniciar")
+                            .setMessage(message).setPositiveButton("OK", null).show();
+                }
+            });
+        });
+        LinearLayout.LayoutParams receiverLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 48));
+        receiverLp.topMargin = dp(a, 12);
+        box.addView(receiverButton, receiverLp);
 
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
-        final AlertDialog[] dlg = new AlertDialog[1];
         AlertDialog.Builder b = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
                 .setTitle("Transmitir para…")
                 .setView(sv)

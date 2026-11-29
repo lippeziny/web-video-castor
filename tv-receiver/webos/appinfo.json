@@ -1,0 +1,11 @@
+{
+ "id":"com.lippeziny.castorreceiver",
+ "version":"1.0.0",
+ "vendor":"Lippeziny",
+ "type":"web",
+ "main":"index.html",
+ "title":"Castor Receiver",
+ "icon":"icon.png",
+ "largeIcon":"icon.png",
+ "resolution":"1920x1080"
+}

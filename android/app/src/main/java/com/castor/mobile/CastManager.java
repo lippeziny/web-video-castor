@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -55,6 +56,7 @@ public final class CastManager {
     // Keep polling from racing the TV while one or more seek commands are still in flight.
     private final AtomicInteger pendingSeekCommands = new AtomicInteger();
     private final LocalProxy proxy = new LocalProxy();
+    private final TvReceiverBridge tvReceiver = new TvReceiverBridge();
     private final CopyOnWriteArrayList<CastDevice> devices = new CopyOnWriteArrayList<>();
 
     private volatile DevicesListener devicesListener;
@@ -86,6 +88,13 @@ public final class CastManager {
     private CastManager(Context c) {
         app = c;
         store = new Store(c);
+        tvReceiver.setListener((state, positionMs, durationMs) -> {
+            lastState = state == null ? "UNKNOWN" : state;
+            lastPos = Math.max(0L, positionMs);
+            lastDur = Math.max(0L, durationMs);
+            lastPosAt = System.currentTimeMillis();
+            notifyState();
+        });
         proxy.setCookieProvider(url -> {
             try {
                 return CookieManager.getInstance().getCookie(url);
@@ -429,6 +438,64 @@ public final class CastManager {
         });
     }
 
+
+    public interface ReceiverReadyListener {
+        void onReady(TvReceiverBridge.ConnectionInfo info);
+        void onError(String message);
+    }
+
+    /** Starts the local receiver bridge and prepares the proxied video stream. */
+    public void startTvReceiver(final MediaItem item, final long startMs,
+                                final ReceiverReadyListener listener) {
+        commandExec.execute(() -> {
+            try {
+                if (item == null || "PÁGINA".equalsIgnoreCase(item.type)
+                        || "IMAGEM".equalsIgnoreCase(item.type)) {
+                    throw new IOException("Selecione um arquivo de vídeo ou áudio detectado na página, não a página inteira ou uma imagem.");
+                }
+                PlaybackService.pauseForCast(app);
+                stopInternal(false);
+                String ip = LocalProxy.lanIp();
+                if (ip == null || ip.isEmpty()) {
+                    throw new IOException("Não foi encontrado um endereço Wi-Fi local. Conecte o celular à mesma rede da TV.");
+                }
+                proxy.start();
+                proxy.setHost(ip);
+                String streamUrl = proxy.register(item.url, item.referer);
+                long receiverStart = Math.max(0L, startMs);
+                if (startMs <= 5000L) {
+                    String key = item.pageUrl.isEmpty() ? item.url : item.pageUrl;
+                    long[] saved = store.getPosition(key);
+                    if (saved == null && !item.pageUrl.isEmpty()) saved = store.getPosition(item.url);
+                    if (saved != null && saved[0] > 5000L) receiverStart = Math.max(0L, saved[0] - 2000L);
+                }
+                TvReceiverBridge.ConnectionInfo info = tvReceiver.startSession(
+                        ip, streamUrl, item.title, item.type, receiverStart);
+                active = new CastDevice(CastDevice.CASTOR_RECEIVER, "castor-receiver",
+                        "Castor Receiver", ip, 0, "", "");
+                activeItem = item;
+                activeStreamUrl = streamUrl;
+                lastPos = receiverStart;
+                lastDur = 0L;
+                lastPosAt = System.currentTimeMillis();
+                lastState = "CONNECTING";
+                CastService.start(app, item.title);
+                notifyState();
+                if (listener != null) ui.post(() -> listener.onReady(info));
+            } catch (Exception e) {
+                active = null;
+                activeItem = null;
+                activeStreamUrl = "";
+                lastState = "";
+                proxy.stop();
+                CastService.stop(app);
+                String error = e.getMessage() == null ? e.toString() : e.getMessage();
+                if (listener != null) ui.post(() -> listener.onError(error));
+                else message("Não foi possível iniciar o receptor: " + error);
+            }
+        });
+    }
+
     private void startChromecast(CastDevice d, MediaItem m, String url, boolean hls,
                                  long startMs, long generation, int reconnectAttempt) throws Exception {
         final long connectionId;
@@ -746,6 +813,8 @@ public final class CastManager {
                 } else if (d.kind == CastDevice.CHROMECAST && cc != null) {
                     if (playing) cc.pause();
                     else cc.play();
+                } else if (d.kind == CastDevice.CASTOR_RECEIVER) {
+                    tvReceiver.publishCommand(playing ? "pause" : "play", lastPos);
                 } else {
                     message("O servidor Castor não expõe pausa por aqui.");
                     return;
@@ -807,6 +876,7 @@ public final class CastManager {
             long target = Math.max(0L, duration > 0 ? Math.min(ms, Math.max(0L, duration - 1000L)) : ms);
             if (d.kind == CastDevice.DLNA) DlnaClient.seek(d, target);
             else if (d.kind == CastDevice.CHROMECAST && client != null) client.seek(target);
+            else if (d.kind == CastDevice.CASTOR_RECEIVER) tvReceiver.publishCommand("seek", target);
             else {
                 message("Este tipo de transmissão não permite buscar dentro do vídeo.");
                 return;
@@ -876,7 +946,7 @@ public final class CastManager {
     /** Ajuste remoto; retorna false quando o dispositivo não oferece esse recurso. */
     public boolean adjustVolume(final int direction) {
         final CastDevice d = active;
-        if (d == null || d.kind == CastDevice.REMOTE
+        if (d == null || d.kind == CastDevice.REMOTE || d.kind == CastDevice.CASTOR_RECEIVER
                 || (d.kind == CastDevice.DLNA && d.renderingControl.isEmpty())) return false;
         commandExec.execute(() -> {
             try {
@@ -904,7 +974,7 @@ public final class CastManager {
     public boolean setVolume(final float level) {
         final CastDevice d = active;
         final float value = Math.max(0f, Math.min(1f, level));
-        if (d == null || d.kind == CastDevice.REMOTE
+        if (d == null || d.kind == CastDevice.REMOTE || d.kind == CastDevice.CASTOR_RECEIVER
                 || (d.kind == CastDevice.DLNA && d.renderingControl.isEmpty())) return false;
         commandExec.execute(() -> {
             try {
@@ -936,6 +1006,7 @@ public final class CastManager {
                 if (d.kind == CastDevice.DLNA) DlnaClient.stop(d);
                 else if (d.kind == CastDevice.CHROMECAST && cc != null) cc.stopApp();
                 else if (d.kind == CastDevice.REMOTE) RemoteCastor.stop(store.remoteUrl(), store.remoteToken(), d.control);
+                else if (d.kind == CastDevice.CASTOR_RECEIVER) tvReceiver.endSession();
             } catch (Exception ignored) {
             }
         }

@@ -1,0 +1,50 @@
+name: Build Castor TV Receivers
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tv-receiver/**'
+      - '.github/workflows/build-tv-receivers.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare receiver app folders
+        shell: bash
+        run: |
+          mkdir -p dist/tizen dist/webos
+          cp tv-receiver/tizen/config.xml tv-receiver/tizen/README.md dist/tizen/
+          cp tv-receiver/webos/appinfo.json dist/webos/
+          cp tv-receiver/shared/index.html tv-receiver/shared/receiver.css tv-receiver/shared/receiver.js tv-receiver/shared/icon.png dist/tizen/
+          sed -i 's|<script src="receiver.js"></script>|<script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script><script src="receiver.js"></script>|' dist/tizen/index.html
+          cp tv-receiver/shared/index.html tv-receiver/shared/receiver.css tv-receiver/shared/receiver.js tv-receiver/shared/icon.png dist/webos/
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate receiver JavaScript
+        run: node --check tv-receiver/shared/receiver.js
+      - name: Install webOS CLI
+        run: npm install --global @webos-tools/cli
+      - name: Build webOS IPK
+        run: |
+          ares-config --profile tv
+          ares-package dist/webos -o dist
+      - name: Prepare Samsung Tizen project archive
+        run: |
+          cd dist/tizen
+          zip -r ../castor-tizen-project.zip .
+      - name: Upload TV packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: castor-tv-receivers
+          path: |
+            dist/*.ipk
+            dist/castor-tizen-project.zip
+            dist/tizen/**
+            dist/webos/**
+          if-no-files-found: error
+          retention-days: 14

@@ -45,3 +45,17 @@ Requisitos do build: JDK 17, Gradle 8.13, Android SDK 36 (o workflow já configu
 - A descoberta de TVs não atravessa VLANs/sub-redes; celular e TV precisam estar na mesma rede.
 - Gera APK de depuração (sem assinatura de release).
 - O código foi escrito sem compilar neste ambiente: se o build do GitHub acusar erro, envie o log para correção.
+
+
+## Receptor para TVs Samsung Tizen e LG webOS
+
+O Castor inclui um receptor de TV independente em tv-receiver/.
+
+1. Instale o app Castor Receiver na TV (Samsung Tizen ou LG webOS).
+2. Na lista de transmissão do Castor Android, selecione Receptor Castor (Tizen / webOS).
+3. Digite na TV o endereço local e o PIN mostrados pelo celular.
+4. O celular serve o fluxo pelo proxy local; a TV reproduz o vídeo no player próprio e aceita play/pause/seek enviados pelo celular.
+
+O receptor usa HTML5 Video e depende dos codecs suportados pela geração da TV. O emparelhamento é manual por IP + PIN na mesma rede Wi-Fi; não é espelhamento e não exige internet. Wi-Fi Direct não é usado como transporte universal, pois apps web de Tizen/webOS não têm uma API padrão para descobrir e receber sessões Wi-Fi Direct.
+
+Consulte tv-receiver/README.md para empacotamento e instalação. O workflow Build Castor TV Receivers gera o pacote IPK do webOS e o projeto Tizen pronto para ser assinado no Tizen Studio.
