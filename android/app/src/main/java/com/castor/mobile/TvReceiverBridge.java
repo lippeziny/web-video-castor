@@ -134,7 +134,7 @@ public final class TvReceiverBridge {
             // Discovery reveals only the Castor service marker and fixed port; no PIN, media URL or session data.
             if ("GET".equals(method) && "/discover".equals(path)) {
                 if (!active) {
-                    respond(out, 503, "Service Unavailable", "{\\"error\\":\\"Nenhuma sessão Castor ativa\\"}");
+                                        respond(out, 503, "Service Unavailable", "{\"error\":\"Nenhuma sessão Castor ativa\"}");
                 } else {
                     respond(out, 200, "OK", buildDiscovery().toString());
                 }
