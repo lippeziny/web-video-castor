@@ -433,7 +433,7 @@ try{
   }
 }catch(e){}
 video.addEventListener("click",togglePlayback);
-try{$("endpoint").focus();}catch(e){}
+try{$("autoFindBtn").focus();}catch(e){}
 $("endpoint").addEventListener("keydown",function(event){if(event.key==="Enter")$("pin").focus();});
 $("pin").addEventListener("keydown",function(event){if(event.key==="Enter")connect();});
 visible(false);
