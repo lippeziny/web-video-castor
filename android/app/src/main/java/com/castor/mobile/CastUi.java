@@ -92,21 +92,21 @@ public final class CastUi {
             cm.setDevicesListener(null);
             cm.startTvReceiver(item, startMs, new CastManager.ReceiverReadyListener() {
                 @Override public void onReady(TvReceiverBridge.ConnectionInfo info) {
-                    String details = "No app Castor Receiver da TV, informe:\n\nEndereço do celular:\n" + info.address
-                            + "\n\nPIN de pareamento:\n" + info.pin
+                    String details = "Na TV, toque em “Encontrar celular automaticamente”. O Castor vai localizar este telefone na rede Wi-Fi e preencher o endereço.\n\nPIN de pareamento (4 dígitos):\n" + info.pin
+                            + "\n\nSe a busca automática não funcionar, use o endereço manual:\n" + info.address
                             + "\n\nCelular e TV precisam estar na mesma rede Wi-Fi. O vídeo será reproduzido diretamente na TV, sem espelhamento.";
                     AlertDialog dialog = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
                             .setTitle("Parear Castor Receiver")
                             .setMessage(details)
-                            .setPositiveButton("Copiar endereço", (d, w) -> {
+                            .setPositiveButton("Copiar PIN", (d, w) -> {
+                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PIN Castor", info.pin));
+                                Toast.makeText(a, "PIN de 4 dígitos copiado", Toast.LENGTH_SHORT).show();
+                            })
+                            .setNeutralButton("Copiar endereço", (d, w) -> {
                                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                                 if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Castor Receiver", info.address));
                                 Toast.makeText(a, "Endereço copiado", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNeutralButton("Copiar PIN", (d, w) -> {
-                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PIN Castor", info.pin));
-                                Toast.makeText(a, "PIN copiado", Toast.LENGTH_SHORT).show();
                             })
                             .setNegativeButton("Fechar", null)
                             .create();
