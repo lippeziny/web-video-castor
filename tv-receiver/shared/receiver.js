@@ -196,7 +196,7 @@ function getDurationMs(){
   return isFinite(video.duration)?Math.max(0,video.duration*1000):0;
 }
 function postState(){
-  if(!endpoint||!pin)return;
+  if(!endpoint||!deviceId)return;
   var now=Date.now();if(now-lastStatePost<1100)return;lastStatePost=now;
   var payload={state:stateText,positionMs:Math.round(getPositionMs()),durationMs:Math.round(getDurationMs())};
   fetch(api("/state"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"}).catch(function(){});
