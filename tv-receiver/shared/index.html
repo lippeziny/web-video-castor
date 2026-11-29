@@ -10,11 +10,13 @@
 <div class="brand"><span class="brand-mark">C</span><span>CASTOR <i>RECEIVER</i></span></div>
 <section class="glass pair-card">
 <p class="eyebrow">RECEPTOR DE MÍDIA</p><h1>Conecte seu celular</h1>
-<p class="muted">No Castor para Android, toque em Transmitir → Receptor Castor. Digite aqui o endereço e o PIN exibidos no celular.</p>
-<label for="endpoint">Endereço do celular</label><input id="endpoint" type="url" inputmode="url" placeholder="http://192.168.1.10:12345">
-<label for="pin">PIN de pareamento</label><input id="pin" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
-<button id="connectBtn" class="primary focusable">Conectar</button>
-<p id="pairStatus" class="status" aria-live="polite">Celular e TV devem estar na mesma rede local.</p>
+<p class="muted">Deixe o Castor aberto no celular, na mesma rede Wi-Fi. A TV procura o telefone automaticamente; o PIN continua sendo solicitado para autorizar a conexão.</p>
+<button id="autoFindBtn" class="primary focusable">⌕  Encontrar celular automaticamente</button>
+<p class="scan-note">Depois da busca, o endereço será preenchido aqui. Digite o PIN de 4 dígitos mostrado no celular.</p>
+<label for="endpoint">Endereço do celular</label><input id="endpoint" type="url" inputmode="url" placeholder="Preenchido automaticamente" autocomplete="off">
+<label for="pin">PIN de pareamento · 4 dígitos</label><input id="pin" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="0000" autocomplete="one-time-code">
+<button id="connectBtn" class="secondary focusable">Conectar com PIN</button>
+<p id="pairStatus" class="status" aria-live="polite">A TV e o celular precisam estar na mesma rede local.</p>
 <p class="footnote">A conexão é local. O vídeo é reproduzido pela TV; não é espelhamento de tela.</p>
 </section></main>
 <main id="playerScreen" class="screen player-screen hidden">
