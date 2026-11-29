@@ -2,12 +2,9 @@
 "use strict";
 var $=function(id){return document.getElementById(id);};
 var pairScreen=$("pairScreen"),playerScreen=$("playerScreen"),video=$("video"),avObject=$("avplayerObject");
-var endpoint="",pin="",lastSession="",lastCommand=0,pollTimer=null,lastStatePost=0,stateText="IDLE";
-var savedEndpoint="",avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821;
-try{savedEndpoint=localStorage.getItem("castor.receiver.endpoint")||"";}catch(e){}
-$("endpoint").value=savedEndpoint;
+var endpoint="",deviceId="",lastSession="",lastCommand=0,pollTimer=null,lastStatePost=0,stateText="IDLE",scanInProgress=false;
+var avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821;
 $("autoFindBtn").addEventListener("click",discoverPhone);
-$("pin").addEventListener("input",function(){this.value=this.value.replace(/\D/g,"").slice(0,4);});
 
 function showToast(message){
   var toast=$("toast");toast.textContent=message;toast.classList.add("show");
@@ -20,7 +17,7 @@ function time(ms){
     :String(minutes).padStart(2,"0")+":"+String(remaining).padStart(2,"0");
 }
 function setStatus(value){$("pairStatus").textContent=value;}
-function api(path){return endpoint.replace(/\/+$/,"")+path+"?pin="+encodeURIComponent(pin);}
+function api(path){return endpoint.replace(/\/+$/,"")+path+"?deviceId="+encodeURIComponent(deviceId);}
 function ipv4Number(value){
   var parts=(value||"").split(".");
   if(parts.length!==4)return null;
@@ -110,7 +107,7 @@ function probePhone(ip){
       if(xhr.status!==200){done(null);return;}
       try{
         var data=JSON.parse(xhr.responseText||"{}");
-        if(data.service==="castor-tv-receiver"&&data.version===1&&data.active===true){
+        if(data.service==="castor-tv-receiver"&&data.version===2&&data.active===true){
           done({ip:ip,name:data.name||"Castor para Android"});
         }else done(null);
       }catch(e){done(null);}
@@ -121,13 +118,52 @@ function probePhone(ip){
     try{xhr.send();}catch(e){done(null);}
   });
 }
+function makeDeviceId(){
+  if(window.crypto&&window.crypto.randomUUID)return window.crypto.randomUUID();
+  var bytes=new Uint8Array(16);
+  if(window.crypto&&window.crypto.getRandomValues)window.crypto.getRandomValues(bytes);
+  else for(var i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+  return Array.prototype.map.call(bytes,function(value){return value.toString(16).padStart(2,"0");}).join("");
+}
+function makePairPin(){
+  var bytes=new Uint32Array(1);
+  if(window.crypto&&window.crypto.getRandomValues)window.crypto.getRandomValues(bytes);
+  else bytes[0]=Math.floor(Math.random()*4294967295);
+  return String(bytes[0]%10000).padStart(4,"0");
+}
+function registerAtPhone(found){
+  endpoint="http://"+found.ip+":"+DISCOVERY_PORT;
+  deviceId=makeDeviceId();
+  var pin=makePairPin();
+  setStatus("Celular encontrado. Gerando o PIN de pareamento…");
+  return fetch(endpoint+"/register",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({deviceId:deviceId,pin:pin,name:"Castor Receiver"}),
+    cache:"no-store"
+  }).then(function(response){
+    if(!response.ok)throw new Error("O celular foi encontrado, mas não aceitou o registro. Reinicie a transmissão no app.");
+    return response.json();
+  }).then(function(){
+    $("pairPin").textContent=pin;
+    $("pinPanel").classList.remove("hidden");
+    $("tvName").textContent=found.name||"Castor Receiver";
+    $("autoFindBtn").textContent="Procurar outro celular";
+    setStatus("PIN exibido. Digite os quatro números no aplicativo Castor do celular.");
+    lastSession="";lastCommand=0;
+    poll();
+  });
+}
 function discoverPhone(){
+  if(scanInProgress)return;
+  scanInProgress=true;
   var button=$("autoFindBtn");
   button.disabled=true;
-  setStatus("Lendo a rede da TV e procurando o Castor no Wi-Fi…");
+  $("pinPanel").classList.add("hidden");
+  setStatus("Procurando o Castor para Android na rede local…");
   getNetworkConfig().then(function(config){
     var targets=scanTargets(config),next=0,found=null;
-    setStatus("Procurando celular na rede local ("+targets.length+" endereços)…");
+    setStatus("Buscando celular na rede Wi-Fi ("+targets.length+" endereços)…");
     function worker(){
       if(found||next>=targets.length)return Promise.resolve();
       var ip=targets[next++];
@@ -137,20 +173,18 @@ function discoverPhone(){
       });
     }
     var workers=[];
-    for(var i=0;i<24;i++)workers.push(worker());
+    for(var i=0;i<32;i++)workers.push(worker());
     return Promise.all(workers).then(function(){
-      if(!found)throw new Error("Nenhum Castor ativo encontrado. Abra Transmitir no celular e tente novamente.");
+      if(!found)throw new Error("Nenhum celular Castor encontrado. Inicie a transmissão no aplicativo Android.");
       return found;
     });
-  }).then(function(found){
-    endpoint="http://"+found.ip+":"+DISCOVERY_PORT;
-    $("endpoint").value=endpoint;
-    try{localStorage.setItem("castor.receiver.endpoint",endpoint);}catch(e){}
-    setStatus("Celular encontrado em "+found.ip+". Agora digite o PIN de 4 dígitos.");
-    $("pin").focus();
-  }).catch(function(error){
-    setStatus(error&&error.message?error.message:"Falha na busca automática. Informe o IP manualmente.");
-  }).then(function(){button.disabled=false;});
+  }).then(registerAtPhone).catch(function(error){
+    setStatus(error&&error.message?error.message:"Falha na busca automática. Tente novamente.");
+    if(!deviceId)setTimeout(function(){if(!deviceId)discoverPhone();},6000);
+  }).then(function(){
+    scanInProgress=false;
+    button.disabled=false;
+  });
 }
 function hasAvplay(){return !!(window.webapis&&window.webapis.avplay&&avObject);}
 function getPositionMs(){
@@ -338,57 +372,35 @@ function handleCommand(session){
   }
 }
 function poll(){
-  if(!endpoint||!pin)return;
-  fetch(api("/session"),{cache:"no-store"}).then(function(response){
-    if(response.status===403)throw new Error("PIN inválido");
-    if(!response.ok)throw new Error("HTTP "+response.status);
+  if(!endpoint||!deviceId)return;
+  fetch(api("/tv-session"),{cache:"no-store"}).then(function(response){
+    if(!response.ok)throw new Error("A sessão local do celular foi encerrada.");
     return response.json();
   }).then(function(session){
+    if(!session.paired){
+      setStatus("Digite o PIN exibido nesta TV no aplicativo Castor do celular.");
+      return;
+    }
     if(session.sessionId&&session.sessionId!==lastSession){
       lastSession=session.sessionId;lastCommand=0;
     }
     if(session.commandSeq!==lastCommand)handleCommand(session);
   }).catch(function(error){
-    if(error.message==="PIN inválido"){
-      setStatus("PIN inválido. Confira o código exibido no celular.");
-      disconnect(false);return;
-    }
-    if(playerScreen.classList.contains("hidden"))setStatus("Não foi possível alcançar o celular. Verifique IP, PIN e Wi-Fi.");
-    else showToast("Conexão perdida. Tentando reconectar…");
+    setStatus(error.message||"Conexão perdida. Procurando novamente…");
+    endpoint="";deviceId="";
+    $("pinPanel").classList.add("hidden");
+    setTimeout(discoverPhone,2500);
   }).then(function(){
-    if(endpoint&&pin)pollTimer=setTimeout(poll,900);
-  });
-}
-function connect(){
-  endpoint=$("endpoint").value.trim().replace(/\/+$/,"");
-  pin=$("pin").value.replace(/\D/g,"").slice(0,4);
-  if(!/^https?:\/\//i.test(endpoint)){
-    setStatus("Informe o endereço completo, começando com http://");$("endpoint").focus();return;
-  }
-  if(pin.length!==4){setStatus("Digite os quatro números do PIN.");$("pin").focus();return;}
-  try{localStorage.setItem("castor.receiver.endpoint",endpoint);}catch(e){}
-  setStatus("Validando PIN de 4 dígitos…");
-  fetch(api("/session"),{cache:"no-store"}).then(function(response){
-    if(!response.ok)throw new Error(response.status===403?"PIN inválido":"Celular não encontrado");
-    return response.json();
-  }).then(function(session){
-    lastSession=session.sessionId||"";
-    lastCommand=0;
-    setStatus("Conectado. Aguardando vídeo…");
-    if(session.commandSeq!==undefined)handleCommand(session);
-    poll();
-  }).catch(function(error){
-    setStatus(error.message+". Confira se os dois aparelhos estão na mesma rede.");
+    if(endpoint&&deviceId)pollTimer=setTimeout(poll,900);
   });
 }
 function disconnect(clear){
   if(pollTimer)clearTimeout(pollTimer);pollTimer=null;
-  stopMedia();endpoint="";pin="";lastSession="";lastCommand=0;visible(false);
+  stopMedia();endpoint="";deviceId="";lastSession="";lastCommand=0;visible(false);$("pinPanel").classList.add("hidden");
   if(clear!==false){$("pin").value="";setStatus("Desconectado.");}
 }
 function seekBy(seconds){var duration=getDurationMs();if(!duration)return;seekToMs(getPositionMs()+seconds*1000);}
 
-$("connectBtn").addEventListener("click",connect);
 $("disconnectBtn").addEventListener("click",function(){disconnect(true);});
 $("pairAgainBtn").addEventListener("click",function(){disconnect(true);});
 $("playBtn").addEventListener("click",togglePlayback);
@@ -434,7 +446,6 @@ try{
 }catch(e){}
 video.addEventListener("click",togglePlayback);
 try{$("autoFindBtn").focus();}catch(e){}
-$("endpoint").addEventListener("keydown",function(event){if(event.key==="Enter")$("pin").focus();});
-$("pin").addEventListener("keydown",function(event){if(event.key==="Enter")connect();});
 visible(false);
+discoverPhone();
 })();
