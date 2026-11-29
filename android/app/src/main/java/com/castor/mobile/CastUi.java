@@ -95,7 +95,7 @@ public final class CastUi {
                     final EditText pinInput = new EditText(a);
                     pinInput.setHint("0000");
                     pinInput.setSingleLine(true);
-                    pinInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                    pinInput.setInputType(InputType.TYPE_CLASS_NUMBER);
                     pinInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
                     pinInput.setTextColor(TEXT);
                     pinInput.setHintTextColor(MUTED);
