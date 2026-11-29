@@ -397,12 +397,12 @@ function poll(){
 function disconnect(clear){
   if(pollTimer)clearTimeout(pollTimer);pollTimer=null;
   stopMedia();endpoint="";deviceId="";lastSession="";lastCommand=0;visible(false);$("pinPanel").classList.add("hidden");
-  if(clear!==false){$("pin").value="";setStatus("Desconectado.");}
+  if(clear!==false){setStatus("Desconectado. Use Procurar celular novamente.");}
 }
 function seekBy(seconds){var duration=getDurationMs();if(!duration)return;seekToMs(getPositionMs()+seconds*1000);}
 
 $("disconnectBtn").addEventListener("click",function(){disconnect(true);});
-$("pairAgainBtn").addEventListener("click",function(){disconnect(true);});
+$("pairAgainBtn").addEventListener("click",function(){disconnect(true);discoverPhone();});
 $("playBtn").addEventListener("click",togglePlayback);
 $("backBtn").addEventListener("click",function(){seekBy(-10);});
 $("forwardBtn").addEventListener("click",function(){seekBy(10);});
