@@ -92,25 +92,33 @@ public final class CastUi {
             cm.setDevicesListener(null);
             cm.startTvReceiver(item, startMs, new CastManager.ReceiverReadyListener() {
                 @Override public void onReady(TvReceiverBridge.ConnectionInfo info) {
-                    String details = "Na TV, toque em “Encontrar celular automaticamente”. O Castor vai localizar este telefone na rede Wi-Fi e preencher o endereço.\n\nPIN de pareamento (4 dígitos):\n" + info.pin
-                            + "\n\nSe a busca automática não funcionar, use o endereço manual:\n" + info.address
-                            + "\n\nCelular e TV precisam estar na mesma rede Wi-Fi. O vídeo será reproduzido diretamente na TV, sem espelhamento.";
-                    AlertDialog dialog = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
-                            .setTitle("Parear Castor Receiver")
-                            .setMessage(details)
-                            .setPositiveButton("Copiar PIN", (d, w) -> {
-                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PIN Castor", info.pin));
-                                Toast.makeText(a, "PIN de 4 dígitos copiado", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNeutralButton("Copiar endereço", (d, w) -> {
-                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Castor Receiver", info.address));
-                                Toast.makeText(a, "Endereço copiado", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNegativeButton("Fechar", null)
+                    final EditText pinInput = new EditText(a);
+                    pinInput.setHint("0000");
+                    pinInput.setSingleLine(true);
+                    pinInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                    pinInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+                    pinInput.setTextColor(TEXT);
+                    pinInput.setHintTextColor(MUTED);
+                    pinInput.setTextSize(28);
+                    pinInput.setGravity(Gravity.CENTER);
+                    AlertDialog pairDialog = new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
+                            .setTitle("Conectar à TV")
+                            .setMessage("Abra o Castor Receiver na televisão. A TV vai localizar este celular automaticamente e mostrar um PIN de 4 dígitos. Digite esse PIN aqui para autorizar a reprodução. Nenhum código precisa ser digitado no controle remoto.")
+                            .setView(pinInput)
+                            .setPositiveButton("Conectar", null)
+                            .setNegativeButton("Cancelar", null)
                             .create();
-                    dialog.show();
+                    pairDialog.show();
+                    pairDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                        String error = cm.authorizeTvReceiver(pinInput.getText().toString());
+                        if (error == null || error.isEmpty()) {
+                            Toast.makeText(a, "TV autorizada. Iniciando reprodução…", Toast.LENGTH_SHORT).show();
+                            pairDialog.dismiss();
+                            showControlsSoon(a);
+                        } else {
+                            Toast.makeText(a, error, Toast.LENGTH_LONG).show();
+                        }
+                    });
                 }
                 @Override public void onError(String message) {
                     new AlertDialog.Builder(a, ThemePalette.dialogTheme(a)).setTitle("Não foi possível iniciar")
