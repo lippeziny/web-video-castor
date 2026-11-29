@@ -444,6 +444,11 @@ public final class CastManager {
         void onError(String message);
     }
 
+    /** Validates the four-digit PIN currently shown by the TV. Empty string means authorized. */
+    public String authorizeTvReceiver(String pin) {
+        return tvReceiver.authorizeTv(pin);
+    }
+
     /** Starts the local receiver bridge and prepares the proxied video stream. */
     public void startTvReceiver(final MediaItem item, final long startMs,
                                 final ReceiverReadyListener listener) {
