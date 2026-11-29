@@ -10,14 +10,15 @@
 <div class="brand"><span class="brand-mark">C</span><span>CASTOR <i>RECEIVER</i></span></div>
 <section class="glass pair-card">
 <p class="eyebrow">RECEPTOR DE MÍDIA</p><h1>Conecte seu celular</h1>
-<p class="muted">Deixe o Castor aberto no celular, na mesma rede Wi-Fi. A TV procura o telefone automaticamente; o PIN continua sendo solicitado para autorizar a conexão.</p>
-<button id="autoFindBtn" class="primary focusable">⌕  Encontrar celular automaticamente</button>
-<p class="scan-note">Depois da busca, o endereço será preenchido aqui. Digite o PIN de 4 dígitos mostrado no celular.</p>
-<label for="endpoint">Endereço do celular</label><input id="endpoint" type="url" inputmode="url" placeholder="Preenchido automaticamente" autocomplete="off">
-<label for="pin">PIN de pareamento · 4 dígitos</label><input id="pin" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="0000" autocomplete="one-time-code">
-<button id="connectBtn" class="secondary focusable">Conectar com PIN</button>
-<p id="pairStatus" class="status" aria-live="polite">A TV e o celular precisam estar na mesma rede local.</p>
-<p class="footnote">A conexão é local. O vídeo é reproduzido pela TV; não é espelhamento de tela.</p>
+<p class="muted">Deixe o Castor aberto no celular. Esta TV procura o telefone automaticamente pela rede local.</p>
+<div id="pinPanel" class="tv-pin-panel hidden" aria-live="polite">
+<span class="pin-caption">DIGITE ESTE PIN NO CELULAR</span>
+<strong id="pairPin" class="tv-pair-pin">----</strong>
+<span id="tvName" class="pin-device-name">Castor Receiver</span>
+</div>
+<button id="autoFindBtn" class="primary focusable">⌕  Procurar celular novamente</button>
+<p id="pairStatus" class="status" aria-live="polite">Aguardando o Castor ser iniciado no celular…</p>
+<p class="footnote">Não é necessário digitar IP, PIN ou qualquer código usando o controle da TV. Faça o pareamento pelo celular.</p>
 </section></main>
 <main id="playerScreen" class="screen player-screen hidden">
 <object id="avplayerObject" class="avplayer-object" type="application/avplayer"></object><video id="video" playsinline preload="auto"></video><div class="shade"></div>
