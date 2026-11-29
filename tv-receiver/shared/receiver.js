@@ -3,9 +3,11 @@
 var $=function(id){return document.getElementById(id);};
 var pairScreen=$("pairScreen"),playerScreen=$("playerScreen"),video=$("video"),avObject=$("avplayerObject");
 var endpoint="",pin="",lastSession="",lastCommand=0,pollTimer=null,lastStatePost=0,stateText="IDLE";
-var savedEndpoint="",avplayActive=false,mediaGeneration=0;
+var savedEndpoint="",avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821;
 try{savedEndpoint=localStorage.getItem("castor.receiver.endpoint")||"";}catch(e){}
 $("endpoint").value=savedEndpoint;
+$("autoFindBtn").addEventListener("click",discoverPhone);
+$("pin").addEventListener("input",function(){this.value=this.value.replace(/\D/g,"").slice(0,4);});
 
 function showToast(message){
   var toast=$("toast");toast.textContent=message;toast.classList.add("show");
@@ -19,6 +21,137 @@ function time(ms){
 }
 function setStatus(value){$("pairStatus").textContent=value;}
 function api(path){return endpoint.replace(/\/+$/,"")+path+"?pin="+encodeURIComponent(pin);}
+function ipv4Number(value){
+  var parts=(value||"").split(".");
+  if(parts.length!==4)return null;
+  var result=0;
+  for(var i=0;i<4;i++){
+    if(!/^\d{1,3}$/.test(parts[i])||Number(parts[i])>255)return null;
+    result=result*256+Number(parts[i]);
+  }
+  return result;
+}
+function numberIpv4(value){
+  return [Math.floor(value/16777216)%256,Math.floor(value/65536)%256,
+    Math.floor(value/256)%256,value%256].join(".");
+}
+function readTizenNetwork(){
+  if(!window.webapis||!window.webapis.network)return null;
+  try{
+    return {ip:window.webapis.network.getIp(),mask:window.webapis.network.getSubnetMask()};
+  }catch(e){return null;}
+}
+function readWebOsNetwork(){
+  return new Promise(function(resolve,reject){
+    if(!window.webOS||!window.webOS.service||!window.webOS.service.request){
+      reject(new Error("API de rede indisponível"));return;
+    }
+    var completed=false;
+    var timeout=setTimeout(function(){
+      if(!completed){completed=true;reject(new Error("Tempo esgotado ao consultar a rede da TV"));}
+    },2500);
+    var uris=["luna://com.palm.connectionmanager","luna://com.webos.service.connectionmanager"];
+    var index=0;
+    function requestNext(){
+      if(index>=uris.length){
+        if(!completed){completed=true;clearTimeout(timeout);reject(new Error("Não foi possível consultar a rede da TV"));}
+        return;
+      }
+      var uri=uris[index++];
+      try{
+        window.webOS.service.request(uri,{
+          method:"getStatus",parameters:{subscribe:false},
+          onSuccess:function(response){
+            if(completed)return;
+            var wifi=response&&response.wifi&&response.wifi.state==="connected"?response.wifi:null;
+            var wired=response&&response.wired&&response.wired.state==="connected"?response.wired:null;
+            var network=wifi||wired;
+            if(network&&network.ipAddress){
+              completed=true;clearTimeout(timeout);
+              resolve({ip:network.ipAddress,mask:network.netmask||"255.255.255.0"});
+            }else requestNext();
+          },
+          onFailure:function(){if(!completed)requestNext();}
+        });
+      }catch(e){requestNext();}
+    }
+    requestNext();
+  });
+}
+function getNetworkConfig(){
+  var tizen=readTizenNetwork();
+  if(tizen&&tizen.ip)return Promise.resolve(tizen);
+  return readWebOsNetwork();
+}
+function scanTargets(config){
+  var ip=ipv4Number(config.ip),mask=ipv4Number(config.mask||"255.255.255.0");
+  if(ip===null||mask===null)throw new Error("A TV não informou um endereço IPv4 válido.");
+  var network=(ip&mask)>>>0,broadcast=(network|(~mask))>>>0;
+  var hostCount=broadcast-network-1;
+  if(hostCount<1)throw new Error("A rede da TV não tem endereços disponíveis para busca.");
+  if(hostCount>1022)throw new Error("A rede é muito ampla para busca automática. Informe o IP manualmente.");
+  var targets=[];
+  for(var n=network+1;n<broadcast;n++)if(n!==ip)targets.push(numberIpv4(n));
+  return targets;
+}
+function probePhone(ip){
+  return new Promise(function(resolve){
+    var xhr=new XMLHttpRequest(),finished=false;
+    var timer=setTimeout(function(){
+      if(finished)return;finished=true;
+      try{xhr.abort();}catch(e){}resolve(null);
+    },700);
+    function done(result){
+      if(finished)return;finished=true;clearTimeout(timer);resolve(result);
+    }
+    xhr.open("GET","http://"+ip+":"+DISCOVERY_PORT+"/discover",true);
+    xhr.timeout=650;
+    xhr.onload=function(){
+      if(xhr.status!==200){done(null);return;}
+      try{
+        var data=JSON.parse(xhr.responseText||"{}");
+        if(data.service==="castor-tv-receiver"&&data.version===1&&data.active===true){
+          done({ip:ip,name:data.name||"Castor para Android"});
+        }else done(null);
+      }catch(e){done(null);}
+    };
+    xhr.onerror=function(){done(null);};
+    xhr.ontimeout=function(){done(null);};
+    xhr.onabort=function(){done(null);};
+    try{xhr.send();}catch(e){done(null);}
+  });
+}
+function discoverPhone(){
+  var button=$("autoFindBtn");
+  button.disabled=true;
+  setStatus("Lendo a rede da TV e procurando o Castor no Wi-Fi…");
+  getNetworkConfig().then(function(config){
+    var targets=scanTargets(config),next=0,found=null;
+    setStatus("Procurando celular na rede local ("+targets.length+" endereços)…");
+    function worker(){
+      if(found||next>=targets.length)return Promise.resolve();
+      var ip=targets[next++];
+      return probePhone(ip).then(function(result){
+        if(result&&!found)found=result;
+        return worker();
+      });
+    }
+    var workers=[];
+    for(var i=0;i<24;i++)workers.push(worker());
+    return Promise.all(workers).then(function(){
+      if(!found)throw new Error("Nenhum Castor ativo encontrado. Abra Transmitir no celular e tente novamente.");
+      return found;
+    });
+  }).then(function(found){
+    endpoint="http://"+found.ip+":"+DISCOVERY_PORT;
+    $("endpoint").value=endpoint;
+    try{localStorage.setItem("castor.receiver.endpoint",endpoint);}catch(e){}
+    setStatus("Celular encontrado em "+found.ip+". Agora digite o PIN de 4 dígitos.");
+    $("pin").focus();
+  }).catch(function(error){
+    setStatus(error&&error.message?error.message:"Falha na busca automática. Informe o IP manualmente.");
+  }).then(function(){button.disabled=false;});
+}
 function hasAvplay(){return !!(window.webapis&&window.webapis.avplay&&avObject);}
 function getPositionMs(){
   if(avplayActive){try{return Math.max(0,window.webapis.avplay.getCurrentTime()||0);}catch(e){return 0;}}
@@ -228,13 +361,13 @@ function poll(){
 }
 function connect(){
   endpoint=$("endpoint").value.trim().replace(/\/+$/,"");
-  pin=$("pin").value.replace(/\D/g,"").slice(0,6);
+  pin=$("pin").value.replace(/\D/g,"").slice(0,4);
   if(!/^https?:\/\//i.test(endpoint)){
     setStatus("Informe o endereço completo, começando com http://");$("endpoint").focus();return;
   }
-  if(pin.length!==6){setStatus("Digite os seis números do PIN.");$("pin").focus();return;}
+  if(pin.length!==4){setStatus("Digite os quatro números do PIN.");$("pin").focus();return;}
   try{localStorage.setItem("castor.receiver.endpoint",endpoint);}catch(e){}
-  setStatus("Conectando ao celular…");
+  setStatus("Validando PIN de 4 dígitos…");
   fetch(api("/session"),{cache:"no-store"}).then(function(response){
     if(!response.ok)throw new Error(response.status===403?"PIN inválido":"Celular não encontrado");
     return response.json();
