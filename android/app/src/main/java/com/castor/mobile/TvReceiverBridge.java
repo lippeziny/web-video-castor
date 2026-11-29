@@ -16,34 +16,34 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Local control endpoint consumed by the Castor TV receiver apps. */
+/** Local media/control bridge. The TV displays its PIN; the user enters it on Android. */
 public final class TvReceiverBridge {
     private static final int DISCOVERY_PORT = 43821;
     private static final String DISCOVERY_SERVICE = "castor-tv-receiver";
+
     public interface Listener { void onState(String state, long positionMs, long durationMs); }
+
     public static final class ConnectionInfo {
         public final String address;
-        public final String pin;
-        ConnectionInfo(String address, String pin) { this.address = address; this.pin = pin; }
+        ConnectionInfo(String address) { this.address = address; }
     }
 
     private final SecureRandom random = new SecureRandom();
-
-    private static final class AuthFailures {
-        int failures;
-        long blockedUntilMs;
-    }
-    private final java.util.concurrent.ConcurrentHashMap<String, AuthFailures> authFailures =
-            new java.util.concurrent.ConcurrentHashMap<>();
     private final ExecutorService clients = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "castor-tv-receiver-http"); t.setDaemon(true); return t;
+        Thread t = new Thread(r, "castor-tv-receiver-http");
+        t.setDaemon(true);
+        return t;
     });
+
     private volatile ServerSocket server;
     private volatile Listener listener;
-    private volatile String host = "", pin = "", sessionId = "", title = "", mediaType = "", mediaUrl = "";
+    private volatile String host = "", sessionId = "", title = "", mediaType = "", mediaUrl = "";
     private volatile String playbackState = "IDLE", command = "";
+    private volatile String tvDeviceId = "", tvPin = "", tvName = "";
     private volatile long positionMs, durationMs, commandSeq, commandPositionMs;
-    private volatile boolean active;
+    private volatile boolean active, tvAuthorized;
+    private int pinFailures;
+    private long pinBlockedUntilMs;
 
     public void setListener(Listener value) { listener = value; }
 
@@ -54,15 +54,14 @@ public final class TvReceiverBridge {
             try {
                 socket = new ServerSocket(DISCOVERY_PORT, 64);
             } catch (IOException bindError) {
-                throw new IOException("Não foi possível abrir a porta de descoberta do Castor ("
-                        + DISCOVERY_PORT + "). Feche outro app que possa estar usando essa porta e tente novamente.", bindError);
+                throw new IOException("Não foi possível abrir a porta local do Castor (" + DISCOVERY_PORT + ").", bindError);
             }
             server = socket;
             Thread accept = new Thread(() -> acceptLoop(socket), "castor-tv-receiver");
-            accept.setDaemon(true); accept.start();
+            accept.setDaemon(true);
+            accept.start();
         }
         host = lanHost == null ? "" : lanHost;
-        pin = String.format(java.util.Locale.ROOT, "%04d", random.nextInt(10_000));
         sessionId = UUID.randomUUID().toString();
         title = mediaTitle == null || mediaTitle.isEmpty() ? "Castor" : mediaTitle;
         mediaType = type == null ? "" : type;
@@ -73,8 +72,38 @@ public final class TvReceiverBridge {
         commandSeq++;
         command = "load";
         commandPositionMs = positionMs;
+        tvDeviceId = "";
+        tvPin = "";
+        tvName = "";
+        tvAuthorized = false;
+        pinFailures = 0;
+        pinBlockedUntilMs = 0L;
         active = true;
-        return new ConnectionInfo("http://" + host + ":" + server.getLocalPort(), pin);
+        return new ConnectionInfo("http://" + host + ":" + server.getLocalPort());
+    }
+
+    /** Called only after the user enters the PIN currently displayed on the TV. */
+    public synchronized String authorizeTv(String candidate) {
+        if (!active) return "Nenhuma transmissão Castor está ativa.";
+        if (tvDeviceId.isEmpty() || tvPin.isEmpty()) return "A TV ainda não foi encontrada. Abra o Castor Receiver na televisão e aguarde o PIN aparecer.";
+        long now = System.currentTimeMillis();
+        if (now < pinBlockedUntilMs) {
+            long seconds = Math.max(1L, (pinBlockedUntilMs - now + 999L) / 1000L);
+            return "Muitas tentativas. Aguarde " + seconds + " segundos.";
+        }
+        if (!constantTimeEquals(tvPin, candidate == null ? "" : candidate.trim())) {
+            pinFailures++;
+            if (pinFailures >= 6) {
+                pinFailures = 0;
+                pinBlockedUntilMs = now + 60_000L;
+                return "PIN incorreto. Pareamento bloqueado por 60 segundos.";
+            }
+            return "PIN incorreto. Confira os quatro dígitos exibidos na TV.";
+        }
+        pinFailures = 0;
+        pinBlockedUntilMs = 0L;
+        tvAuthorized = true;
+        return "";
     }
 
     public synchronized void publishCommand(String action, long position) {
@@ -91,19 +120,27 @@ public final class TvReceiverBridge {
         publishCommand("stop", 0L);
         active = false;
         playbackState = "STOPPED";
+        tvAuthorized = false;
     }
 
     public boolean isRunning() { ServerSocket s = server; return s != null && !s.isClosed(); }
     public boolean isActive() { return active; }
+
     public synchronized void stopServer() {
         try { if (server != null) server.close(); } catch (IOException ignored) { }
-        server = null; active = false;
+        server = null;
+        active = false;
+        tvAuthorized = false;
+        tvDeviceId = "";
+        tvPin = "";
     }
 
     private void acceptLoop(ServerSocket socket) {
         while (!socket.isClosed()) {
-            try { Socket client = socket.accept(); clients.execute(() -> handle(client)); }
-            catch (IOException e) { return; }
+            try {
+                Socket client = socket.accept();
+                clients.execute(() -> handle(client));
+            } catch (IOException e) { return; }
         }
     }
 
@@ -131,59 +168,85 @@ public final class TvReceiverBridge {
             int queryAt = target.indexOf('?');
             String path = queryAt < 0 ? target : target.substring(0, queryAt);
             String query = queryAt < 0 ? "" : target.substring(queryAt + 1);
-            // Discovery reveals only the Castor service marker and fixed port; no PIN, media URL or session data.
+
             if ("GET".equals(method) && "/discover".equals(path)) {
-                if (!active) {
-                                                            respond(out, 503, "Service Unavailable", "{}");
-                } else {
-                    respond(out, 200, "OK", buildDiscovery().toString());
+                if (!active) respond(out, 503, "Service Unavailable", "{}");
+                else respond(out, 200, "OK", buildDiscovery().toString());
+                return;
+            }
+
+            if ("POST".equals(method) && "/register".equals(path)) {
+                if (!active) { respond(out, 503, "Service Unavailable", "{\"error\":\"Nenhuma sessão ativa\"}"); return; }
+                JSONObject body = readJsonBody(in, contentLength);
+                String id = body.optString("deviceId", "");
+                String candidate = body.optString("pin", "");
+                if (id.length() < 12 || id.length() > 80 || !candidate.matches("[0-9]{4}")) {
+                    respond(out, 400, "Bad Request", "{\"error\":\"Registro inválido\"}");
+                    return;
+                }
+                synchronized (this) {
+                    tvDeviceId = id;
+                    tvPin = candidate;
+                    tvName = body.optString("name", "Castor Receiver");
+                    tvAuthorized = false;
+                    pinFailures = 0;
+                    pinBlockedUntilMs = 0L;
+                }
+                respond(out, 200, "OK", "{\"registered\":true}");
+                return;
+            }
+
+            if ("GET".equals(method) && "/tv-session".equals(path)) {
+                synchronized (this) {
+                    if (!active || tvDeviceId.isEmpty() || !constantTimeEquals(tvDeviceId, queryValue(query, "deviceId"))) {
+                        respond(out, 403, "Forbidden", "{\"error\":\"Dispositivo não registrado\"}");
+                    } else if (!tvAuthorized) {
+                        respond(out, 200, "OK", "{\"paired\":false}");
+                    } else {
+                        JSONObject json = buildSession();
+                        json.put("paired", true);
+                        respond(out, 200, "OK", json.toString());
+                    }
                 }
                 return;
             }
-            String remoteAddress = s.getInetAddress() == null ? "unknown" : s.getInetAddress().getHostAddress();
-            AuthFailures failures = authFailures.computeIfAbsent(remoteAddress, key -> new AuthFailures());
-            synchronized (failures) {
-                long now = System.currentTimeMillis();
-                if (now < failures.blockedUntilMs) {
-                    respond(out, 429, "Too Many Requests", "{\"error\":\"Muitas tentativas. Aguarde um minuto.\"}");
-                    return;
-                }
-                if (!constantTimeEquals(pin, queryValue(query, "pin"))) {
-                    failures.failures++;
-                    if (failures.failures >= 6) {
-                        failures.failures = 0;
-                        failures.blockedUntilMs = now + 60_000L;
-                    }
-                    respond(out, 403, "Forbidden", "{\"error\":\"PIN inválido\"}");
-                    return;
-                }
-                failures.failures = 0;
-                failures.blockedUntilMs = 0L;
-            }
-            if ("GET".equals(method) && "/session".equals(path)) {
-                respond(out, 200, "OK", buildSession().toString()); return;
-            }
+
             if ("POST".equals(method) && "/state".equals(path)) {
+                synchronized (this) {
+                    if (!active || !tvAuthorized || !constantTimeEquals(tvDeviceId, queryValue(query, "deviceId"))) {
+                        respond(out, 403, "Forbidden", "{\"error\":\"TV não autorizada\"}");
+                        return;
+                    }
+                }
                 if (contentLength > 0) {
-                    byte[] body = readBytes(in, contentLength);
-                    JSONObject json = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                    JSONObject json = readJsonBody(in, contentLength);
                     String incoming = json.optString("state", "UNKNOWN");
                     long pos = Math.max(0L, json.optLong("positionMs", 0L));
                     long dur = Math.max(0L, json.optLong("durationMs", 0L));
-                    positionMs = pos; durationMs = dur; playbackState = incoming;
+                    positionMs = pos;
+                    durationMs = dur;
+                    playbackState = incoming;
                     Listener callback = listener;
                     if (callback != null) callback.onState(incoming, pos, dur);
                 }
-                respond(out, 200, "OK", "{\"ok\":true}"); return;
+                respond(out, 200, "OK", "{\"ok\":true}");
+                return;
             }
+
             respond(out, 404, "Not Found", "{\"error\":\"not found\"}");
         } catch (Exception ignored) { }
+    }
+
+    private static JSONObject readJsonBody(InputStream in, int length) throws IOException, JSONException {
+        if (length <= 0) return new JSONObject();
+        byte[] body = readBytes(in, length);
+        return new JSONObject(new String(body, StandardCharsets.UTF_8));
     }
 
     private synchronized JSONObject buildDiscovery() throws JSONException {
         JSONObject json = new JSONObject();
         json.put("service", DISCOVERY_SERVICE);
-        json.put("version", 1);
+        json.put("version", 2);
         json.put("name", "Castor para Android");
         json.put("port", DISCOVERY_PORT);
         json.put("active", active);
@@ -192,10 +255,16 @@ public final class TvReceiverBridge {
 
     private synchronized JSONObject buildSession() throws JSONException {
         JSONObject json = new JSONObject();
-        json.put("active", active); json.put("sessionId", sessionId);
-        json.put("title", title); json.put("type", mediaType); json.put("url", mediaUrl);
-        json.put("state", playbackState); json.put("positionMs", positionMs); json.put("durationMs", durationMs);
-        json.put("commandSeq", commandSeq); json.put("command", command);
+        json.put("active", active);
+        json.put("sessionId", sessionId);
+        json.put("title", title);
+        json.put("type", mediaType);
+        json.put("url", mediaUrl);
+        json.put("state", playbackState);
+        json.put("positionMs", positionMs);
+        json.put("durationMs", durationMs);
+        json.put("commandSeq", commandSeq);
+        json.put("command", command);
         json.put("commandPositionMs", commandPositionMs);
         return json;
     }
