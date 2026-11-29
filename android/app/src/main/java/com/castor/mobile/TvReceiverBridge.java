@@ -18,6 +18,8 @@ import java.util.concurrent.Executors;
 
 /** Local control endpoint consumed by the Castor TV receiver apps. */
 public final class TvReceiverBridge {
+    private static final int DISCOVERY_PORT = 43821;
+    private static final String DISCOVERY_SERVICE = "castor-tv-receiver";
     public interface Listener { void onState(String state, long positionMs, long durationMs); }
     public static final class ConnectionInfo {
         public final String address;
@@ -48,13 +50,19 @@ public final class TvReceiverBridge {
     public synchronized ConnectionInfo startSession(String lanHost, String streamUrl,
             String mediaTitle, String type, long startPositionMs) throws IOException {
         if (server == null || server.isClosed()) {
-            ServerSocket socket = new ServerSocket(0, 32);
+            ServerSocket socket;
+            try {
+                socket = new ServerSocket(DISCOVERY_PORT, 64);
+            } catch (IOException bindError) {
+                throw new IOException("Não foi possível abrir a porta de descoberta do Castor ("
+                        + DISCOVERY_PORT + "). Feche outro app que possa estar usando essa porta e tente novamente.", bindError);
+            }
             server = socket;
             Thread accept = new Thread(() -> acceptLoop(socket), "castor-tv-receiver");
             accept.setDaemon(true); accept.start();
         }
         host = lanHost == null ? "" : lanHost;
-        pin = String.format(java.util.Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        pin = String.format(java.util.Locale.ROOT, "%04d", random.nextInt(10_000));
         sessionId = UUID.randomUUID().toString();
         title = mediaTitle == null || mediaTitle.isEmpty() ? "Castor" : mediaTitle;
         mediaType = type == null ? "" : type;
@@ -123,6 +131,15 @@ public final class TvReceiverBridge {
             int queryAt = target.indexOf('?');
             String path = queryAt < 0 ? target : target.substring(0, queryAt);
             String query = queryAt < 0 ? "" : target.substring(queryAt + 1);
+            // Discovery reveals only the Castor service marker and fixed port; no PIN, media URL or session data.
+            if ("GET".equals(method) && "/discover".equals(path)) {
+                if (!active) {
+                    respond(out, 503, "Service Unavailable", "{\\"error\\":\\"Nenhuma sessão Castor ativa\\"}");
+                } else {
+                    respond(out, 200, "OK", buildDiscovery().toString());
+                }
+                return;
+            }
             String remoteAddress = s.getInetAddress() == null ? "unknown" : s.getInetAddress().getHostAddress();
             AuthFailures failures = authFailures.computeIfAbsent(remoteAddress, key -> new AuthFailures());
             synchronized (failures) {
@@ -161,6 +178,16 @@ public final class TvReceiverBridge {
             }
             respond(out, 404, "Not Found", "{\"error\":\"not found\"}");
         } catch (Exception ignored) { }
+    }
+
+    private synchronized JSONObject buildDiscovery() throws JSONException {
+        JSONObject json = new JSONObject();
+        json.put("service", DISCOVERY_SERVICE);
+        json.put("version", 1);
+        json.put("name", "Castor para Android");
+        json.put("port", DISCOVERY_PORT);
+        json.put("active", active);
+        return json;
     }
 
     private synchronized JSONObject buildSession() throws JSONException {
