@@ -3,7 +3,7 @@
 var $=function(id){return document.getElementById(id);};
 var pairScreen=$("pairScreen"),playerScreen=$("playerScreen"),video=$("video"),avObject=$("avplayerObject");
 var endpoint="",deviceId="",lastSession="",lastCommand=0,pollTimer=null,lastStatePost=0,stateText="IDLE",scanInProgress=false;
-var avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821;
+var avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821,osdTimer=null,osdVisible=true,backPending=false;
 $("autoFindBtn").addEventListener("click",discoverPhone);
 
 function showToast(message){
@@ -17,6 +17,30 @@ function time(ms){
     :String(minutes).padStart(2,"0")+":"+String(remaining).padStart(2,"0");
 }
 function setStatus(value){$("pairStatus").textContent=value;}
+function showControlsOverlay(){
+  if(playerScreen.classList.contains("hidden"))return;
+  osdVisible=true;
+  playerScreen.classList.remove("osd-hidden");
+  if(osdTimer)clearTimeout(osdTimer);
+  osdTimer=null;
+  if(stateText==="PLAYING"){
+    osdTimer=setTimeout(hideControlsOverlay,4500);
+  }
+}
+function hideControlsOverlay(){
+  if(playerScreen.classList.contains("hidden")||stateText!=="PLAYING")return;
+  osdVisible=false;
+  playerScreen.classList.add("osd-hidden");
+}
+function refreshOsdForState(state){
+  if(state==="PLAYING")showControlsOverlay();
+  else{
+    if(osdTimer)clearTimeout(osdTimer);
+    osdTimer=null;
+    osdVisible=true;
+    playerScreen.classList.remove("osd-hidden");
+  }
+}
 function api(path){return endpoint.replace(/\/+$/,"")+path+"?deviceId="+encodeURIComponent(deviceId);}
 function ipv4Number(value){
   var parts=(value||"").split(".");
@@ -204,7 +228,15 @@ function postState(){
 function visible(showPlayer){
   pairScreen.classList.toggle("hidden",showPlayer);
   playerScreen.classList.toggle("hidden",!showPlayer);
-  if(showPlayer)setTimeout(function(){try{$("playBtn").focus();}catch(e){}},60);
+  if(showPlayer){
+    showControlsOverlay();
+    setTimeout(function(){try{$("playBtn").focus();}catch(e){}},60);
+  }else{
+    if(osdTimer)clearTimeout(osdTimer);
+    osdTimer=null;
+    osdVisible=true;
+    playerScreen.classList.remove("osd-hidden");
+  }
 }
 function updateTimeline(){
   var pos=getPositionMs(),duration=getDurationMs();
@@ -216,6 +248,8 @@ function report(state){
   stateText=state;
   $("playbackStatus").textContent=state==="PLAYING"?"Reproduzindo":state==="PAUSED"?"Pausado":
     state==="BUFFERING"?"Carregando":state==="STOPPED"?"Parado":state;
+  $("playBtn").textContent=state==="PLAYING"?"Ⅱ":"▶";
+  refreshOsdForState(state);
   updateTimeline();postState();
 }
 function closeAvplay(){
@@ -403,9 +437,14 @@ function seekBy(seconds){var duration=getDurationMs();if(!duration)return;seekTo
 
 $("disconnectBtn").addEventListener("click",function(){disconnect(true);});
 $("pairAgainBtn").addEventListener("click",function(){disconnect(true);discoverPhone();});
-$("playBtn").addEventListener("click",togglePlayback);
-$("backBtn").addEventListener("click",function(){seekBy(-10);});
-$("forwardBtn").addEventListener("click",function(){seekBy(10);});
+$("restartBtn").addEventListener("click",function(){showControlsOverlay();seekToMs(0);});
+$("playBtn").addEventListener("click",function(){showControlsOverlay();togglePlayback();});
+$("backBtn").addEventListener("click",function(){showControlsOverlay();seekBy(-10);});
+$("forwardBtn").addEventListener("click",function(){showControlsOverlay();seekBy(10);});
+$("nextBtn").addEventListener("click",function(){
+  showControlsOverlay();
+  showToast("Abra FILA no Castor do celular para escolher o próximo vídeo.");
+});
 $("seek").addEventListener("input",function(){
   var duration=getDurationMs();if(duration)seekToMs(duration*(Number(this.value)/1000));
 });
@@ -422,19 +461,36 @@ $("seek").addEventListener("input",function(){
 });
 document.addEventListener("keydown",function(event){
   var key=event.key,code=event.keyCode;
+  if(playerScreen.classList.contains("hidden"))return;
+  if(key==="Enter"||key==="OK"||code===13||code===23){
+    if(!osdVisible)showControlsOverlay();
+    return;
+  }
   if(key===" "||key==="MediaPlayPause"||code===179){
-    event.preventDefault();togglePlayback();
+    event.preventDefault();showControlsOverlay();togglePlayback();
   }else if(key==="MediaPlay"||code===415){
-    event.preventDefault();playPlayback();
+    event.preventDefault();showControlsOverlay();playPlayback();
   }else if(key==="MediaPause"||code===19){
-    event.preventDefault();pausePlayback();
+    event.preventDefault();showControlsOverlay();pausePlayback();
   }else if(key==="ArrowLeft"||key==="MediaRewind"||code===412){
-    event.preventDefault();seekBy(-10);
+    event.preventDefault();showControlsOverlay();seekBy(-10);
   }else if(key==="ArrowRight"||key==="MediaFastForward"||code===417){
-    event.preventDefault();seekBy(10);
+    event.preventDefault();showControlsOverlay();seekBy(10);
+  }else if(key==="ArrowUp"||key==="ArrowDown"||code===38||code===40){
+    showControlsOverlay();
   }else if(key==="Escape"||key==="Backspace"||code===10009||code===461){
-    if(!pairScreen.classList.contains("hidden"))return;
-    event.preventDefault();disconnect(true);
+    event.preventDefault();
+    if(osdVisible){
+      hideControlsOverlay();
+      backPending=false;
+    }else if(!backPending){
+      backPending=true;
+      showControlsOverlay();
+      showToast("Pressione Voltar novamente para desconectar.");
+      setTimeout(function(){backPending=false;},1800);
+    }else{
+      disconnect(true);
+    }
   }
 });
 try{
