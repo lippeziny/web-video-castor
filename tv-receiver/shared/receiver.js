@@ -41,6 +41,39 @@ function refreshOsdForState(state){
     playerScreen.classList.remove("osd-hidden");
   }
 }
+function moveTvFocus(direction){
+  var controls=Array.prototype.slice.call(playerScreen.querySelectorAll(".focusable"))
+    .filter(function(node){return !node.disabled;});
+  if(!controls.length)return false;
+  var current=document.activeElement;
+  var from=controls.indexOf(current);
+  if(from<0){
+    controls[0].focus();
+    return true;
+  }
+  var origin=current.getBoundingClientRect();
+  var ox=origin.left+origin.width/2,oy=origin.top+origin.height/2;
+  var best=null,bestScore=Infinity;
+  controls.forEach(function(node){
+    if(node===current)return;
+    var rect=node.getBoundingClientRect();
+    var x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+    var dx=x-ox,dy=y-oy;
+    var primary=direction==="ArrowLeft"?-dx:direction==="ArrowRight"?dx:
+      direction==="ArrowUp"?-dy:dy;
+    if(primary<=0)return;
+    var secondary=direction==="ArrowLeft"||direction==="ArrowRight"?Math.abs(dy):Math.abs(dx);
+    var score=primary+secondary*2.8;
+    if(score<bestScore){bestScore=score;best=node;}
+  });
+  if(!best){
+    var delta=direction==="ArrowLeft"||direction==="ArrowUp"?-1:1;
+    var next=Math.max(0,Math.min(controls.length-1,from+delta));
+    best=controls[next];
+  }
+  if(best)best.focus();
+  return !!best;
+}
 function api(path){return endpoint.replace(/\/+$/,"")+path+"?deviceId="+encodeURIComponent(deviceId);}
 function ipv4Number(value){
   var parts=(value||"").split(".");
@@ -472,12 +505,17 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();showControlsOverlay();playPlayback();
   }else if(key==="MediaPause"||code===19){
     event.preventDefault();showControlsOverlay();pausePlayback();
+  }else if((key==="ArrowLeft"||key==="ArrowRight"||key==="ArrowUp"||key==="ArrowDown")
+      && osdVisible && event.target!==$("seek")){
+    event.preventDefault();
+    showControlsOverlay();
+    moveTvFocus(key);
   }else if(key==="ArrowLeft"||key==="MediaRewind"||code===412){
     event.preventDefault();showControlsOverlay();seekBy(-10);
   }else if(key==="ArrowRight"||key==="MediaFastForward"||code===417){
     event.preventDefault();showControlsOverlay();seekBy(10);
   }else if(key==="ArrowUp"||key==="ArrowDown"||code===38||code===40){
-    showControlsOverlay();
+    event.preventDefault();showControlsOverlay();moveTvFocus(key);
   }else if(key==="Escape"||key==="Backspace"||code===10009||code===461){
     event.preventDefault();
     if(osdVisible){
