@@ -40,8 +40,8 @@ public final class TvReceiverBridge {
     private volatile String host = "", sessionId = "", title = "", mediaType = "", mediaUrl = "";
     private volatile String playbackState = "IDLE", command = "";
     private volatile String tvDeviceId = "", tvPin = "", tvName = "";
-    private volatile long positionMs, durationMs, commandSeq, commandPositionMs;
-    private volatile boolean active, tvAuthorized;
+    private volatile long positionMs, durationMs, commandSeq, commandPositionMs, volumeStepsTotal;
+    private volatile boolean active, tvAuthorized, tvVolumeSupported;
     private int pinFailures;
     private long pinBlockedUntilMs;
 
@@ -75,6 +75,8 @@ public final class TvReceiverBridge {
         tvDeviceId = "";
         tvPin = "";
         tvName = "";
+        tvVolumeSupported = false;
+        volumeStepsTotal = 0L;
         tvAuthorized = false;
         pinFailures = 0;
         pinBlockedUntilMs = 0L;
@@ -106,6 +108,17 @@ public final class TvReceiverBridge {
         return "";
     }
 
+    /** The receiver applies every accumulated relative volume step locally on the TV. */
+    public synchronized boolean publishVolumeStep(int direction) {
+        if (!active || !tvAuthorized || !tvVolumeSupported || direction == 0) return false;
+        volumeStepsTotal += direction > 0 ? 1L : -1L;
+        return true;
+    }
+
+    public synchronized boolean supportsVolume() {
+        return active && tvAuthorized && tvVolumeSupported;
+    }
+
     public synchronized void publishCommand(String action, long position) {
         if (sessionId.isEmpty()) return;
         commandSeq++;
@@ -133,6 +146,8 @@ public final class TvReceiverBridge {
         tvAuthorized = false;
         tvDeviceId = "";
         tvPin = "";
+        tvVolumeSupported = false;
+        volumeStepsTotal = 0L;
     }
 
     private void acceptLoop(ServerSocket socket) {
@@ -180,6 +195,7 @@ public final class TvReceiverBridge {
                 JSONObject body = readJsonBody(in, contentLength);
                 String id = body.optString("deviceId", "");
                 String candidate = body.optString("pin", "");
+                boolean volumeSupported = body.optBoolean("volumeSupported", false);
                 if (id.length() < 12 || id.length() > 80 || !candidate.matches("[0-9]{4}")) {
                     respond(out, 400, "Bad Request", "{\"error\":\"Registro inválido\"}");
                     return;
@@ -188,6 +204,8 @@ public final class TvReceiverBridge {
                     tvDeviceId = id;
                     tvPin = candidate;
                     tvName = body.optString("name", "Castor Receiver");
+                    tvVolumeSupported = volumeSupported;
+                    volumeStepsTotal = 0L;
                     tvAuthorized = false;
                     pinFailures = 0;
                     pinBlockedUntilMs = 0L;
@@ -266,6 +284,8 @@ public final class TvReceiverBridge {
         json.put("commandSeq", commandSeq);
         json.put("command", command);
         json.put("commandPositionMs", commandPositionMs);
+        json.put("volumeSupported", tvVolumeSupported);
+        json.put("volumeStepsTotal", volumeStepsTotal);
         return json;
     }
 
