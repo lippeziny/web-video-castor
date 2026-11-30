@@ -446,7 +446,9 @@ public final class CastManager {
 
     /** Validates the four-digit PIN currently shown by the TV. Empty string means authorized. */
     public String authorizeTvReceiver(String pin) {
-        return tvReceiver.authorizeTv(pin);
+        String error = tvReceiver.authorizeTv(pin);
+        if (error == null || error.isEmpty()) CastService.refreshVolumeSession(app);
+        return error;
     }
 
     /** Starts the local receiver bridge and prepares the proxied video stream. */
@@ -936,6 +938,14 @@ public final class CastManager {
     public boolean supportsVolume() {
         CastDevice d = active;
         return d != null && (d.kind == CastDevice.CHROMECAST
+                || (d.kind == CastDevice.DLNA && !d.renderingControl.isEmpty())
+                || (d.kind == CastDevice.CASTOR_RECEIVER && tvReceiver.supportsVolume()));
+    }
+
+    /** True only when the receiver accepts absolute 0..100 volume values. */
+    public boolean supportsAbsoluteVolume() {
+        CastDevice d = active;
+        return d != null && (d.kind == CastDevice.CHROMECAST
                 || (d.kind == CastDevice.DLNA && !d.renderingControl.isEmpty()));
     }
 
@@ -951,11 +961,16 @@ public final class CastManager {
     /** Ajuste remoto; retorna false quando o dispositivo não oferece esse recurso. */
     public boolean adjustVolume(final int direction) {
         final CastDevice d = active;
-        if (d == null || d.kind == CastDevice.REMOTE || d.kind == CastDevice.CASTOR_RECEIVER
-                || (d.kind == CastDevice.DLNA && d.renderingControl.isEmpty())) return false;
+        if (d == null || d.kind == CastDevice.REMOTE
+                || (d.kind == CastDevice.DLNA && d.renderingControl.isEmpty())
+                || (d.kind == CastDevice.CASTOR_RECEIVER && !tvReceiver.supportsVolume())) return false;
         commandExec.execute(() -> {
             try {
-                if (d.kind == CastDevice.DLNA) {
+                if (d.kind == CastDevice.CASTOR_RECEIVER) {
+                    if (!tvReceiver.publishVolumeStep(direction)) {
+                        message("O receptor da TV não oferece controle de volume por aplicativo.");
+                    }
+                } else if (d.kind == CastDevice.DLNA) {
                     int current = DlnaClient.getVolume(d);
                     int next = Math.max(0, Math.min(100, current + (direction < 0 ? -5 : 5)));
                     DlnaClient.setVolume(d, next);
