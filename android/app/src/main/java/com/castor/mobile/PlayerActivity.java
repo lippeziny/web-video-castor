@@ -624,10 +624,14 @@ public final class PlayerActivity extends AppCompatActivity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            int key = event.getKeyCode();
-            if (key == KeyEvent.KEYCODE_VOLUME_UP && CastService.handleVolumeKey(this, 1)) return true;
-            if (key == KeyEvent.KEYCODE_VOLUME_DOWN && CastService.handleVolumeKey(this, -1)) return true;
+        int key = event.getKeyCode();
+        if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && CastService.canHandleVolumeKeys(this)) {
+            // Repeated ACTION_DOWN events also become TV volume steps while the key is held.
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                CastService.handleVolumeKey(this, key == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1);
+            }
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }

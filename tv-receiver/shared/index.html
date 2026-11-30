@@ -1,33 +1,77 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; img-src 'self' data:; media-src * blob:; connect-src * http: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
-<title>Castor Receiver</title><link rel="stylesheet" href="receiver.css">
+<title>Castor Receiver</title>
+<link rel="stylesheet" href="receiver.css">
 </head>
 <body>
 <main id="pairScreen" class="screen pair-screen">
-<div class="brand"><span class="brand-mark">C</span><span>CASTOR <i>RECEIVER</i></span></div>
-<section class="glass pair-card">
-<p class="eyebrow">RECEPTOR DE MÍDIA</p><h1>Conecte seu celular</h1>
-<p class="muted">No Castor para Android, toque em Transmitir → Receptor Castor. Digite aqui o endereço e o PIN exibidos no celular.</p>
-<label for="endpoint">Endereço do celular</label><input id="endpoint" type="url" inputmode="url" placeholder="http://192.168.1.10:12345">
-<label for="pin">PIN de pareamento</label><input id="pin" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
-<button id="connectBtn" class="primary focusable">Conectar</button>
-<p id="pairStatus" class="status" aria-live="polite">Celular e TV devem estar na mesma rede local.</p>
-<p class="footnote">A conexão é local. O vídeo é reproduzido pela TV; não é espelhamento de tela.</p>
-</section></main>
+  <header class="pair-brand">
+    <div class="brand"><span class="brand-mark">C</span><span>WEB VIDEO CASTOR</span></div>
+  </header>
+  <section class="glass pair-card">
+    <div class="pair-grid">
+      <div class="pair-main">
+        <p class="eyebrow">RECEPTOR DE MÍDIA</p>
+        <h1>CONECTE SEU CELULAR:</h1>
+        <p class="muted">Abra o aplicativo Castor no celular. A TV procura o telefone automaticamente pela rede local.</p>
+        <div id="pinPanel" class="tv-pin-panel hidden" aria-live="polite">
+          <span class="pin-caption">DIGITE ESTE PIN NO CELULAR</span>
+          <strong id="pairPin" class="tv-pair-pin">----</strong>
+          <span id="tvName" class="pin-device-name">Castor Receiver</span>
+        </div>
+        <p id="pairStatus" class="status" aria-live="polite">Aguardando o Castor ser iniciado no celular…</p>
+      </div>
+      <aside class="pair-help">
+        <div class="pair-help-symbol" aria-hidden="true">▣</div>
+        <h2>PAREAMENTO PELO CELULAR</h2>
+        <p>O código exibido nesta tela deve ser digitado no aplicativo Castor.</p>
+        <p class="footnote">Não é necessário digitar IP, PIN ou qualquer código usando o controle remoto.</p>
+      </aside>
+    </div>
+    <div class="pair-actions">
+      <button id="autoFindBtn" class="primary focusable">⌕&nbsp; PROCURAR CELULAR NOVAMENTE</button>
+    </div>
+  </section>
+</main>
+
 <main id="playerScreen" class="screen player-screen hidden">
-<object id="avplayerObject" class="avplayer-object" type="application/avplayer"></object><video id="video" playsinline preload="auto"></video><div class="shade"></div>
-<header class="player-top"><div class="brand compact"><span class="brand-mark">C</span><span>CASTOR</span></div>
-<div class="player-meta"><strong id="videoTitle">Transmitindo</strong><span id="connectionLabel">Receptor conectado</span></div>
-<button id="disconnectBtn" class="icon-button focusable" aria-label="Desconectar">×</button></header>
-<section id="centerControls" class="center-controls">
-<button id="backBtn" class="round-control focusable" aria-label="Voltar 10 segundos">−10</button>
-<button id="playBtn" class="play-control focusable" aria-label="Reproduzir ou pausar">Ⅱ</button>
-<button id="forwardBtn" class="round-control focusable" aria-label="Avançar 10 segundos">+10</button></section>
-<footer id="playerControls" class="player-controls glass">
-<div class="timeline-row"><span id="currentTime">00:00</span><input id="seek" class="focusable" type="range" min="0" max="1000" value="0"><span id="duration">00:00</span></div>
-<div class="bottom-row"><span id="mediaType">CASTOR STREAM</span><span id="playbackStatus">Aguardando vídeo</span><button id="pairAgainBtn" class="text-button focusable">Novo pareamento</button></div>
-</footer><div id="toast" class="toast"></div></main>
-<script src="receiver.js"></script></body></html>
+  <object id="avplayerObject" class="avplayer-object" type="application/avplayer"></object>
+  <video id="video" playsinline preload="auto"></video>
+  <div class="shade"></div>
+  <header class="player-top">
+    <div class="brand compact"><span class="brand-mark">C</span><span>CASTOR</span></div>
+    <div class="player-meta">
+      <strong id="videoTitle">Transmitindo</strong>
+      <span id="connectionLabel">Receptor conectado</span>
+    </div>
+    <button id="disconnectBtn" class="icon-button focusable" aria-label="Desconectar">×</button>
+  </header>
+
+  <footer id="playerControls" class="player-controls glass">
+    <div class="timeline-row">
+      <span id="currentTime">00:00</span>
+      <input id="seek" class="focusable" type="range" min="0" max="1000" value="0" aria-label="Posição do vídeo">
+      <span id="duration">00:00</span>
+    </div>
+    <div class="transport-row">
+      <button id="restartBtn" class="transport-button focusable" aria-label="Reiniciar vídeo">↶</button>
+      <button id="backBtn" class="transport-button focusable" aria-label="Voltar 10 segundos">−10s</button>
+      <button id="playBtn" class="transport-button play focusable" aria-label="Reproduzir ou pausar">Ⅱ</button>
+      <button id="forwardBtn" class="transport-button focusable" aria-label="Avançar 10 segundos">+10s</button>
+      <button id="nextBtn" class="transport-button focusable" aria-label="Próximo vídeo">▶|</button>
+    </div>
+    <div class="bottom-row">
+      <span id="mediaType">CASTOR STREAM</span>
+      <span id="playbackStatus">Aguardando vídeo</span>
+      <button id="pairAgainBtn" class="text-button focusable">NOVO PAREAMENTO</button>
+    </div>
+  </footer>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</main>
+<script src="receiver.js"></script>
+</body>
+</html>
