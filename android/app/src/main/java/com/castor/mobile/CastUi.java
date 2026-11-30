@@ -593,6 +593,14 @@ public final class CastUi {
             Toast.makeText(a, "Este dispositivo não permite controle de volume pelo Castor.", Toast.LENGTH_LONG).show();
             return;
         }
+        if (!cm.supportsAbsoluteVolume()) {
+            new AlertDialog.Builder(a, ThemePalette.dialogTheme(a))
+                    .setTitle("VOLUME DA TV")
+                    .setMessage("Use os botões físicos de volume do celular para aumentar ou diminuir o volume da televisão. Os ajustes são enviados diretamente ao receptor.")
+                    .setPositiveButton("ENTENDI", null)
+                    .show();
+            return;
+        }
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(a, 18), dp(a, 8), dp(a, 18), dp(a, 8));
