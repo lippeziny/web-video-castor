@@ -198,19 +198,28 @@ public final class CastService extends Service {
             remoteVolumeSession = new MediaSessionCompat(this, "CastorTVRemote");
             remoteVolumeSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
                     | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
-            remoteVolumeProvider = new VolumeProviderCompat(VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE,
+            int volumeControl = cm.supportsAbsoluteVolume()
+                    ? VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE
+                    : VolumeProviderCompat.VOLUME_CONTROL_RELATIVE;
+            remoteVolumeProvider = new VolumeProviderCompat(volumeControl,
                     100, Math.max(0, Math.min(100, Math.round(cm.volumeLevel() * 100f)))) {
                 @Override public void onAdjustVolume(int direction) {
                     if (!canHandleVolumeKeys(CastService.this)) return;
-                    if (CastManager.get(CastService.this).adjustVolume(direction)) {
-                        int next = Math.max(0, Math.min(100, getCurrentVolume() + (direction < 0 ? -5 : 5)));
+                    CastManager manager = CastManager.get(CastService.this);
+                    if (manager.adjustVolume(direction)) {
+                        // Chromecast/DLNA use five-point steps; Castor TV receivers use one native TV step.
+                        int delta = manager.supportsAbsoluteVolume() ? 5 : 1;
+                        int next = Math.max(0, Math.min(100, getCurrentVolume()
+                                + (direction < 0 ? -delta : delta)));
                         setCurrentVolume(next);
                     }
                 }
                 @Override public void onSetVolumeTo(int volume) {
                     if (!canHandleVolumeKeys(CastService.this)) return;
+                    CastManager manager = CastManager.get(CastService.this);
+                    if (!manager.supportsAbsoluteVolume()) return;
                     int next = Math.max(0, Math.min(100, volume));
-                    if (CastManager.get(CastService.this).setVolume(next / 100f)) setCurrentVolume(next);
+                    if (manager.setVolume(next / 100f)) setCurrentVolume(next);
                 }
             };
             remoteVolumeSession.setPlaybackToRemote(remoteVolumeProvider);
