@@ -79,6 +79,7 @@ public final class CastUi {
                 && !"IMAGEM".equalsIgnoreCase(item.type);
         final Store store = new Store(a);
         final CastDevice[] selectedDevice = new CastDevice[1];
+        final Button[] selectedButton = new Button[1];
         final boolean[] receiverReady = new boolean[1];
         final boolean[] receiverAuthorized = new boolean[1];
         final boolean[] receiverFailed = new boolean[1];
@@ -110,7 +111,7 @@ public final class CastUi {
 
         final EditText pinInput = new EditText(a);
         pinInput.setSingleLine(true);
-        pinInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        pinInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         pinInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
         pinInput.setTextSize(28);
         pinInput.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -253,20 +254,21 @@ public final class CastUi {
         Runnable renderLists = () -> {
             chromeList.removeAllViews();
             dlnaList.removeAllViews();
+            selectedButton[0] = null;
             List<CastDevice> chromecasts = new ArrayList<>();
             List<CastDevice> dlna = new ArrayList<>();
             for (CastDevice d : cm.devices()) {
                 if (d.kind == CastDevice.CHROMECAST) chromecasts.add(d);
                 else if (d.kind == CastDevice.DLNA || d.kind == CastDevice.REMOTE) dlna.add(d);
             }
-            addDeviceRows(a, chromeList, chromecasts, selectedDevice, () -> {
+            addDeviceRows(a, chromeList, chromecasts, selectedDevice, selectedButton, () -> {
                 pinInput.setText("");
                 updateConnect.run();
-            }, renderHolder -> { });
-            addDeviceRows(a, dlnaList, dlna, selectedDevice, () -> {
+            }, () -> { });
+            addDeviceRows(a, dlnaList, dlna, selectedDevice, selectedButton, () -> {
                 pinInput.setText("");
                 updateConnect.run();
-            }, renderHolder -> { });
+            }, () -> { });
             if (chromecasts.isEmpty()) addEmpty(a, chromeList, cmIsSearching(cm) ? "Buscando…" : "Nenhum dispositivo");
             if (dlna.isEmpty()) addEmpty(a, dlnaList, cmIsSearching(cm) ? "Buscando…" : "Nenhum dispositivo");
             updateConnect.run();
@@ -355,8 +357,8 @@ public final class CastUi {
     }
 
     private static void addDeviceRows(Activity a, LinearLayout container, List<CastDevice> devices,
-                                      CastDevice[] selected, RowSelectionChanged onSelected,
-                                      RenderPlaceholder ignored) {
+                                      CastDevice[] selected, Button[] selectedButton,
+                                      RowSelectionChanged onSelected, RenderPlaceholder ignored) {
         for (CastDevice device : devices) {
             boolean active = selected[0] != null && selected[0].id.equals(device.id);
             Button row = button(a, (active ? "✓  " : "") + device.name, active ? ACCENT : PANEL,
@@ -368,21 +370,27 @@ public final class CastUi {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 42));
             lp.bottomMargin = dp(a, 5);
             container.addView(row, lp);
+            if (active) selectedButton[0] = row;
             row.setOnClickListener(v -> {
-                selected[0] = active ? null : device;
-                onSelected.changed();
-                // Update selection feedback without restarting discovery.
-                for (int i = 0; i < container.getChildCount(); i++) {
-                    View child = container.getChildAt(i);
-                    if (child instanceof Button) {
-                        Button b = (Button) child;
-                        boolean isSelected = selected[0] != null
-                                && b.getText().toString().replace("✓  ", "").equals(selected[0].name);
-                        b.setBackground(rounded(isSelected ? ACCENT : PANEL, dp(a, 12), OUTLINE));
-                        b.setTextColor(isSelected ? ThemePalette.ON_ACCENT : TEXT);
-                        b.setText((isSelected ? "✓  " : "") + b.getText().toString().replace("✓  ", ""));
-                    }
+                Button previous = selectedButton[0];
+                boolean deselect = selected[0] != null && selected[0].id.equals(device.id);
+                if (previous != null) {
+                    String previousLabel = previous.getText().toString().replace("✓  ", "");
+                    previous.setText(previousLabel);
+                    previous.setBackground(rounded(PANEL, dp(a, 12), OUTLINE));
+                    previous.setTextColor(TEXT);
                 }
+                if (deselect) {
+                    selected[0] = null;
+                    selectedButton[0] = null;
+                } else {
+                    selected[0] = device;
+                    selectedButton[0] = row;
+                    row.setText("✓  " + device.name);
+                    row.setBackground(rounded(ACCENT, dp(a, 12), OUTLINE));
+                    row.setTextColor(ThemePalette.ON_ACCENT);
+                }
+                onSelected.changed();
             });
         }
     }
