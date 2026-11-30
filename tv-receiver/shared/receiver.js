@@ -4,6 +4,7 @@ var $=function(id){return document.getElementById(id);};
 var pairScreen=$("pairScreen"),playerScreen=$("playerScreen"),video=$("video"),avObject=$("avplayerObject");
 var endpoint="",deviceId="",lastSession="",lastCommand=0,pollTimer=null,lastStatePost=0,stateText="IDLE",scanInProgress=false;
 var avplayActive=false,mediaGeneration=0,DISCOVERY_PORT=43821,osdTimer=null,osdVisible=true,backPending=false;
+var lastVolumeStepsTotal=0,queuedVolumeSteps=0,volumeStepBusy=false;
 $("autoFindBtn").addEventListener("click",discoverPhone);
 
 function showToast(message){
@@ -17,6 +18,73 @@ function time(ms){
     :String(minutes).padStart(2,"0")+":"+String(remaining).padStart(2,"0");
 }
 function setStatus(value){$("pairStatus").textContent=value;}
+function hasTvVolumeControl(){
+  try{
+    if(window.tizen&&window.tizen.tvaudiocontrol
+        &&typeof window.tizen.tvaudiocontrol.setVolumeUp==="function"
+        &&typeof window.tizen.tvaudiocontrol.setVolumeDown==="function")return true;
+  }catch(e){}
+  return !!(window.webOS&&window.webOS.service&&typeof window.webOS.service.request==="function");
+}
+function completeVolumeStep(step,ok,error){
+  volumeStepBusy=false;
+  if(!ok){
+    queuedVolumeSteps=0;
+    showToast("Não foi possível alterar o volume desta TV"+(error?": "+error:"")+".");
+    return;
+  }
+  showToast(step>0?"VOLUME DA TV  +":"VOLUME DA TV  −");
+  setTimeout(drainTvVolumeSteps,70);
+}
+function drainTvVolumeSteps(){
+  if(volumeStepBusy||queuedVolumeSteps===0)return;
+  var step=queuedVolumeSteps>0?1:-1;
+  queuedVolumeSteps-=step;
+  volumeStepBusy=true;
+  try{
+    if(window.tizen&&window.tizen.tvaudiocontrol){
+      if(step>0)window.tizen.tvaudiocontrol.setVolumeUp();
+      else window.tizen.tvaudiocontrol.setVolumeDown();
+      completeVolumeStep(step,true,"");
+      return;
+    }
+  }catch(e){
+    completeVolumeStep(step,false,e&&e.message?e.message:"API Tizen recusou o comando");
+    return;
+  }
+  if(window.webOS&&window.webOS.service&&typeof window.webOS.service.request==="function"){
+    var finished=false;
+    function finish(ok,error){
+      if(finished)return;
+      finished=true;
+      completeVolumeStep(step,ok,error);
+    }
+    try{
+      window.webOS.service.request("luna://com.webos.audio",{
+        method:step>0?"volumeUp":"volumeDown",
+        parameters:{},
+        onSuccess:function(response){finish(!response||response.returnValue!==false,response&&response.errorText);},
+        onComplete:function(response){finish(!response||response.returnValue!==false,response&&response.errorText);},
+        onFailure:function(error){finish(false,error&&error.errorText?error.errorText:"serviço de áudio indisponível");}
+      });
+    }catch(e){finish(false,e&&e.message?e.message:"serviço de áudio indisponível");}
+    return;
+  }
+  completeVolumeStep(step,false,"API de volume indisponível");
+}
+function queueTvVolumeSteps(delta){
+  var amount=Math.max(-100,Math.min(100,Math.round(delta||0)));
+  if(!amount)return;
+  queuedVolumeSteps=Math.max(-200,Math.min(200,queuedVolumeSteps+amount));
+  drainTvVolumeSteps();
+}
+function applyReportedVolumeSteps(session){
+  var total=Number(session&&session.volumeStepsTotal);
+  if(!isFinite(total))return;
+  var delta=total-lastVolumeStepsTotal;
+  lastVolumeStepsTotal=total;
+  if(delta!==0)queueTvVolumeSteps(delta);
+}
 function showControlsOverlay(){
   if(playerScreen.classList.contains("hidden"))return;
   osdVisible=true;
@@ -196,7 +264,7 @@ function registerAtPhone(found){
   return fetch(endpoint+"/register",{
     method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({deviceId:deviceId,pin:pin,name:"Castor Receiver"}),
+    body:JSON.stringify({deviceId:deviceId,pin:pin,name:"Castor Receiver",volumeSupported:hasTvVolumeControl()}),
     cache:"no-store"
   }).then(function(response){
     if(!response.ok)throw new Error("O celular foi encontrado, mas não aceitou o registro. Reinicie a transmissão no app.");
@@ -207,7 +275,7 @@ function registerAtPhone(found){
     $("tvName").textContent=found.name||"Castor Receiver";
     $("autoFindBtn").textContent="Procurar outro celular";
     setStatus("PIN exibido. Digite os quatro números no aplicativo Castor do celular.");
-    lastSession="";lastCommand=0;
+    lastSession="";lastCommand=0;lastVolumeStepsTotal=0;
     poll();
   });
 }
@@ -449,8 +517,9 @@ function poll(){
       return;
     }
     if(session.sessionId&&session.sessionId!==lastSession){
-      lastSession=session.sessionId;lastCommand=0;
+      lastSession=session.sessionId;lastCommand=0;lastVolumeStepsTotal=0;
     }
+    applyReportedVolumeSteps(session);
     if(session.commandSeq!==lastCommand)handleCommand(session);
   }).catch(function(error){
     setStatus(error.message||"Conexão perdida. Procurando novamente…");
@@ -458,12 +527,12 @@ function poll(){
     $("pinPanel").classList.add("hidden");
     setTimeout(discoverPhone,2500);
   }).then(function(){
-    if(endpoint&&deviceId)pollTimer=setTimeout(poll,900);
+    if(endpoint&&deviceId)pollTimer=setTimeout(poll,250);
   });
 }
 function disconnect(clear){
   if(pollTimer)clearTimeout(pollTimer);pollTimer=null;
-  stopMedia();endpoint="";deviceId="";lastSession="";lastCommand=0;visible(false);$("pinPanel").classList.add("hidden");
+  stopMedia();endpoint="";deviceId="";lastSession="";lastCommand=0;lastVolumeStepsTotal=0;queuedVolumeSteps=0;volumeStepBusy=false;visible(false);$("pinPanel").classList.add("hidden");
   if(clear!==false){setStatus("Desconectado. Use Procurar celular novamente.");}
 }
 function seekBy(seconds){var duration=getDurationMs();if(!duration)return;seekToMs(getPositionMs()+seconds*1000);}
