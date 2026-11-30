@@ -361,11 +361,14 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
-                    && CastService.handleVolumeKey(this, 1)) return true;
-            if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN
-                    && CastService.handleVolumeKey(this, -1)) return true;
+        int key = event.getKeyCode();
+        if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && CastService.canHandleVolumeKeys(this)) {
+            // Intercept down, repeat and up so the phone's own media volume is not changed.
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                CastService.handleVolumeKey(this, key == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1);
+            }
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }
