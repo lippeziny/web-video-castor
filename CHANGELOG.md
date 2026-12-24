@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1](https://github.com/lippeziny/web-video-castor/compare/v2.3.0...v2.3.1) (2026-12-24)
+
+
+### Continuous Integration
+
+* **android:** build signed APK and publish to GitHub Releases ([0729f15](https://github.com/lippeziny/web-video-castor/commit/0729f15e56e5611ccf094ffdd0b069ec4e50cabb))
+
 ## [2.3.0](https://github.com/stupside/castor/compare/v2.2.0...v2.3.0) (2026-10-22)
 
 
