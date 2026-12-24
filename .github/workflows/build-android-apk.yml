@@ -1,18 +1,30 @@
 name: Build Castor Android APK
 
+# Builds an installable Castor APK (signed release when ANDROID_KEYSTORE_BASE64 is
+# configured, otherwise debug-signed) and publishes it to GitHub Releases:
+#   - on published releases: attaches the APK to the release tag
+#   - on push / manual run: updates the rolling prerelease `apk-latest`
+
 on:
   workflow_dispatch:
   push:
     paths:
       - 'android/**'
       - '.github/workflows/build-android-apk.yml'
+  release:
+    types: [published]
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: castor-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout source
         uses: actions/checkout@v6
@@ -33,17 +45,100 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build debug APK
+      # Optional production signing: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD (repo/org secrets).
+      - name: Configure release signing
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "No ANDROID_KEYSTORE_BASE64 secret: building debug-signed APK."
+            exit 0
+          fi
+          for var in STORE_PASS KEY_ALIAS KEY_PASS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Signing secret for $var is missing"
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/castor-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+          cat > "$RUNNER_TEMP/signing.gradle" <<'EOF'
+          allprojects { p ->
+            p.afterEvaluate {
+              if (p.plugins.hasPlugin('com.android.application')) {
+                p.android.signingConfigs.create('ciRelease') {
+                  storeFile = new File(System.getenv('CASTOR_KEYSTORE_FILE'))
+                  storePassword = System.getenv('CASTOR_STORE_PASS')
+                  keyAlias = System.getenv('CASTOR_KEY_ALIAS')
+                  keyPassword = System.getenv('CASTOR_KEY_PASS')
+                }
+                p.android.buildTypes.release.signingConfig = p.android.signingConfigs.ciRelease
+              }
+            }
+          }
+          EOF
+          echo "CASTOR_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
+          echo "mode=release" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
         working-directory: android
-        run: gradle --no-daemon --stacktrace assembleDebug
+        env:
+          INIT_SCRIPT: ${{ runner.temp }}/signing.gradle
+          CASTOR_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CASTOR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CASTOR_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.signing.outputs.mode }}" = release ]; then
+            gradle --no-daemon --stacktrace -I "$INIT_SCRIPT" assembleRelease
+          else
+            gradle --no-daemon --stacktrace assembleDebug
+          fi
 
-      - name: Rename APK for download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk castor-android-debug.apk
+      - name: Verify and stage APK
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -1)
+          version="${version:-$(date -u +%Y.%m.%d)}"
+          if [ "$MODE" = release ]; then
+            src=android/app/build/outputs/apk/release/app-release.apk
+            out="dist/web-video-castor-v${version}.apk"
+          else
+            src=android/app/build/outputs/apk/debug/app-debug.apk
+            out="dist/web-video-castor-v${version}-debug.apk"
+          fi
+          cp "$src" "$out"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$out"
+          ls -lh dist/
+          echo "apk=$out" >> "$GITHUB_OUTPUT"
+        id: apk
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: castor-android-debug-apk
-          path: castor-android-debug.apk
+          name: castor-android-apk
+          path: dist/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+      - name: Publish APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || 'apk-latest' }}
+          prerelease: ${{ github.event_name != 'release' }}
+          make_latest: false
+          files: dist/*.apk
+          fail_on_unmatched_files: true
+          body: |
+            APK Android gerado automaticamente (`${{ steps.signing.outputs.mode }}` signed).
+            Commit: `${{ github.sha }}` · Build: `#${{ github.run_number }}`
